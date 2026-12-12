@@ -1,0 +1,44 @@
+name: Expand 1-second test data
+on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/download_test_data.py"
+      - "scripts/audit_test_data.py"
+      - "requirements-data.txt"
+      - "test_data/**"
+      - ".github/workflows/expand-test-data.yml"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "scripts/download_test_data.py"
+      - "scripts/audit_test_data.py"
+      - "requirements-data.txt"
+      - "test_data/**"
+      - ".github/workflows/expand-test-data.yml"
+permissions:
+  contents: read
+jobs:
+  download-and-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install data tooling
+        run: pip install -r requirements-data.txt
+      - name: Download pinned public DNSE archive and Group7 tick candidate
+        run: python scripts/download_test_data.py
+      - name: Audit source files
+        run: python scripts/audit_test_data.py
+      - name: Upload downloaded data and audit report
+        uses: actions/upload-artifact@v4
+        with:
+          name: vn30f1m-1s-test-data
+          path: |
+            test_data/raw/
+            test_data/download_manifest.json
+            test_data/audit_report.json
+          retention-days: 14

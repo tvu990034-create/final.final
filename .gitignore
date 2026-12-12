@@ -28,3 +28,8 @@ experiments/logs/*.jsonl
 *.token
 .DS_Store
 Thumbs.db
+
+# Downloaded test datasets stay local / in CI artifacts.
+test_data/raw/**
+!test_data/raw/.gitkeep
+test_data/work/**

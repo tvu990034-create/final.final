@@ -1,0 +1,2 @@
+huggingface_hub>=0.27,<2
+gdown>=5.2,<6

@@ -27,13 +27,57 @@ This is an experimental historical benchmark, not a trading system or a profitab
 
 **Primary result:** Full-coverage DA is **37.78%**. Every one of the 13,524 matched entries is scored, and flat outcomes count as incorrect.
 
+
+### Latest verified 1-second versus 5-minute result
+
+**Verified workflow:** [GitHub Actions run #48939052619](https://github.com/tvu990034-create/reverse-1-second/actions/runs/48939052619), source commit `b74869331b64394e645c14781ad68ce8cfabdc5b` on [audit PR #2](https://github.com/tvu990034-create/reverse-1-second/pull/2). The tick benchmark and core test-suite jobs both completed successfully. The workflow downloaded the pinned DNSE snapshot and uploaded the row-level paired and standalone ledgers.
+
+This benchmark uses the same frozen five-minute engine predictions and compares the first observed trade at the one-second exit with the first observed trade at the five-minute exit. It does **not** retrain a separate predictor for either horizon. Every flat target counts as incorrect in full-coverage directional accuracy (DA).
+
+| Metric | 1 second | 5 minutes |
+|---|---:|---:|
+| Own-panel observations | 11,031 | 10,724 |
+| Own-panel full-coverage DA | **39.18%** | **47.32%** |
+| Own-panel flat rate | 32.51% | 2.03% |
+| Paired common-panel observations | 9,684 | 9,684 |
+| Paired common-panel full-coverage DA | **39.47%** | **47.29%** |
+| Paired flat rate | 32.36% | 1.99% |
+| Correct / denominator on paired panel | 3,822 / 9,684 | 4,580 / 9,684 |
+
+The paired 1-second minus 5-minute difference is **-7.83 percentage points**, with a 95% trading-date cluster-bootstrap interval of **[-9.07, -6.54] pp**. Use the paired panel for cross-horizon comparisons; the standalone panels have different availability and are descriptive only.
+
+### Year-by-year 1-second results
+
+The row-level ledgers from the workflow above were regrouped by the decision timestamp's Vietnam-local calendar year (`Asia/Ho_Chi_Minh`). The engine and prediction stream remain frozen across years; this is a temporal slice of the same predictions, **not** a model retrained separately for each year. The 1-second standalone table includes every row with a valid one-second entry and exit. Flats remain in the denominator and count as wrong.
+
+| Year | Effective decision-date range | 1-second N | Correct | Full-coverage DA | Flat rate | 95% daily-cluster bootstrap CI |
+|---|---|---:|---:|---:|---:|---:|
+| 2024 and earlier | No DNSE tick archive coverage | — | — | N/A | N/A | N/A |
+| 2025 (partial) | 15 Sep–31 Dec 2025 | 2,771 | 1,050 | **37.89%** | 33.96% | [36.21%, 39.50%] |
+| 2026 (partial) | 5 Jan–26 Nov 2026 | 8,260 | 3,272 | **39.61%** | 32.02% | [38.52%, 40.79%] |
+
+The confidence intervals above use 4,000 bootstrap resamples of whole Vietnam-local trading dates (74 date clusters for 2025 and 220 for 2026). The tick archive begins on 15 September 2025, so there is no valid one-second tick test for 2024 or earlier. Both annual windows are partial years.
+
+### Year-by-year paired comparison: 1 second versus 5 minutes
+
+This second table restricts each year to entries for which **both** horizons have valid entry and exit ticks. It is the appropriate like-for-like comparison; its 1-second DA can differ from the standalone table because the denominator is smaller.
+
+| Year | Common N | 1-second DA | 5-minute DA | 1s minus 5m | 95% paired daily-cluster CI | Flat rate (1s / 5m) |
+|---|---:|---:|---:|---:|---:|---:|
+| 2025 (partial) | 2,424 | 37.46% | 46.37% | **-8.91 pp** | [-11.44, -6.48] pp | 34.03% / 1.69% |
+| 2026 (partial) | 7,260 | 40.14% | 47.60% | **-7.47 pp** | [-8.88, -5.92] pp | 31.80% / 2.09% |
+
+Both year-specific paired intervals are entirely below zero: on the common matched entries, the frozen prediction stream scores lower at one second than at five minutes in both 2025 and 2026. Paired intervals use 4,000 resamples of whole trading dates within each year.
+
+**Important distinction:** the earlier **37.78% versus 45.74%** result above is the archived 1-second-versus-1-minute sweep on a different 13,524-entry panel. It is not the current 1-second-versus-5-minute test and should not be merged with these annual results. The current row-level artifacts are available from [workflow run #48939052619](https://github.com/tvu990034-create/reverse-1-second/actions/runs/48939052619). The runner and tests used for that run are on [audit PR #2](https://github.com/tvu990034-create/reverse-1-second/pull/2); that PR was still open when this README update was made.
+
 ### Data scope and coverage boundary
 
 - DNSE public tick snapshot: `smtrading/VN30F1M_CSV`, revision `5a2e583e8cfc7c8601e90678f56cc0a39fc52d46`.
 - Archived snapshot size: **28,182,523 ticks**, from **15 September 2025** through **11 December 2026**.
 - The 13,524 entries are the common subset for which the required entry and both future-horizon tick prices are available. This is **100% scoring coverage within the matched 13,524-entry panel**, not 100% tick availability for every eligible engine decision: the archived matching report records 13,524 matched entries out of 35,969 eligible OOS decisions (37.60%).
 - The tick history begins in September 2025; these tick-horizon scores do not provide tick-based validation for 2024.
-- These are results from the archived historical horizon-sweep report, not a new benchmark execution triggered by this README edit.
+- The 37.78% versus 45.74% figures in this section are from the archived 1-second-versus-1-minute sweep; the newer 1-second-versus-5-minute run and its annual breakdown are documented above.
 
 ### Reproducibility and reporting rules
 

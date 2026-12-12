@@ -1,4 +1,4 @@
-name: reverse-ci
+name: reverse-1-second-ci
 on:
   push:
     branches: [main]
@@ -10,20 +10,18 @@ permissions:
 
 jobs:
   test:
-    name: UP/DOWN core test suite
+    name: Core data-quality and direction-metric tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install dependencies
+      - name: Install minimal dependencies
         run: pip install -r requirements.txt
-      - name: Install CPU PyTorch for model-port tests
-        run: pip install torch --index-url https://download.pytorch.org/whl/cpu
-      - name: Compile every Python source and test module
+      - name: Compile source and tests
         run: python -m compileall -q src tests
       - name: Run tests
-        run: pytest
+        run: pytest -q
         env:
           PYTHONPATH: .:src

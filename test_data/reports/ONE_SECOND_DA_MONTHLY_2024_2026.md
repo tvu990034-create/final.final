@@ -1,8 +1,8 @@
 # VN30F1M — 1-second DA by month
 
-> **Freshly rerun and verified.** GitHub Actions run [#48981785788](https://github.com/tvu990034-create/reverse-1-second/actions/runs/48981785788) reran the monthly/yearly 1-second benchmark and compared every matched row against the prior standalone 1-second ledger from [run #48939052619](https://github.com/tvu990034-create/reverse-1-second/actions/runs/48939052619). Exact reproduction passed: 11,031/11,031 entry IDs, predictions, targets, flat/correct flags, entry/exit prices and timestamps matched. This is a frozen-engine replay, not a new model fit.
+> **Frozen prediction stream, freshly rematched and verified.** GitHub Actions run [#48983231181](https://github.com/tvu990034-create/reverse-1-second/actions/runs/48983231181) rematched the prior standalone 1-second prediction stream against the pinned raw DNSE tick archive and compared every scored row to the original standalone ledger from [run #48939052619](https://github.com/tvu990034-create/reverse-1-second/actions/runs/48939052619). The prediction stream was not refit in this monthly audit. Exact reproduction passed: 11,031/11,031 entry IDs, predictions, targets, flat/correct flags, entry/exit prices and timestamps matched. This is a historical replay and data-rematching audit, not a new model fit or prospective holdout.
 
-- Current benchmark commit: `8cf9cab9e52e7308d08561bd718216d87f6d9b5b`
+- Merged benchmark commit: `b5fc1e9a85b3dfb21820e31c1b33dffdb6ceffe9`
 - 2023 eligible fit rows: 11,103
 - 2024+ OOS decision universe: 35,969
 - Scored 1-second observations: 11,031; uncovered: 24,938
@@ -75,10 +75,11 @@
 
 ## Fresh rerun, reference equality and reproducibility
 
-- Monthly benchmark workflow: [run #48981785788](https://github.com/tvu990034-create/reverse-1-second/actions/runs/48981785788).
+- Frozen-reference monthly benchmark workflow: [run #48983231181](https://github.com/tvu990034-create/reverse-1-second/actions/runs/48983231181).
+- Earlier source archive audit workflow: [run #48981785788](https://github.com/tvu990034-create/reverse-1-second/actions/runs/48981785788).
 - Reference benchmark workflow: [run #48939052619](https://github.com/tvu990034-create/reverse-1-second/actions/runs/48939052619).
-- Reference equality: 11,031 reference rows == 11,031 new rows; entry ID set equal; predictions, targets, flat/correct labels, entry/exit timestamps and entry/exit prices equal.
-- Current standalone 1-second row-ledger SHA-256: `365129604cd9848f6ae0f6e2d745956dac80fb4dc75ac3f418ca4cf608b1fd0d`.
+- Frozen-reference equality: 11,031 reference rows == 11,031 rematched rows; entry ID set equal; predictions, targets, flat/correct labels, entry/exit timestamps and entry/exit prices equal.
+- Row-level rematched ledger is attached to Actions run #48983231181 as `ONE_SECOND_DA_LEDGER_LATEST.csv`.
 - Original standalone 1-second reference-ledger SHA-256: `b64683269be58251aac2a697b7b3da24ba3784367a3f5576f58ad53f47fa2df0` (CSV shape differs; equality is checked field-by-field, not by file hash).
 - Primary OHLCV SHA-256: `f9bdebb3c55628e4fd4e111cd9937a9ac49b73edb1bde08b2254d4f786e55ff6`.
 - Public DNSE tick revision: `5a2e583e8cfc7c8601e90678f56cc0a39fc52d46`; 294 files / 27,168,294 ticks overlap the OOS decision range through 2026-11-26.

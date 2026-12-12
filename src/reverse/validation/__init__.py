@@ -1,1 +1,1 @@
-"""Reusable data-quality and directional-metric utilities."""
+"""Validation utilities for the sole active engine."""

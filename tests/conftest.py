@@ -7,7 +7,8 @@ import pytest
 def bars() -> pd.DataFrame:
     rng = np.random.default_rng(0)
     n = 400
-    ts = pd.date_range("2024-01-02 02:00:00", periods=n, freq="s")
+    ts = pd.date_range("2024-01-02 02:00:00", periods=n, freq="5min")
+    # skip lunch-like gaps every 50 bars
     price = 1000 + np.cumsum(rng.normal(0, 0.4, n))
     high = price + rng.uniform(0.1, 0.8, n)
     low = price - rng.uniform(0.1, 0.8, n)

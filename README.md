@@ -11,9 +11,9 @@ This is an experimental historical benchmark, not a trading system or a profitab
 ### Fixed comparison protocol
 
 - Shared evaluation panel: **13,524 identical entry ticks** for both the 1-second and 1-minute comparisons.
-- At each entry time (t), evaluate the target as (\operatorname{sign}(P_{t+h}-P_t)), with (h=1 second).
+- At each entry time `t`, evaluate the target as `target_h = sign(P[t+h] - P[t])`, with `h = 1 second`.
 - Use the engine's original UP/DOWN prediction at that entry. Do not retrain, regenerate, invert, filter or replace predictions between horizons.
-- Score every row. **A flat outcome ((P_{t+h}=P_t)) is always incorrect**; it remains in the denominator. No abstention or flat-row removal is allowed.
+- Score every row. **A flat outcome (`P[t+h] == P[t]`) is always incorrect**; it remains in the denominator. No abstention or flat-row removal is allowed.
 - Primary metric: full-panel DA = correct predictions / **13,524**. Full-panel scored coverage on this matched-entry panel is **100%**.
 
 ### Results

@@ -1,5 +1,3 @@
-# Reverse — Benchmark DNSE Tick 1 Giây
-
 Kho lưu trữ này ghi lại kết quả đánh giá tín hiệu dự báo UP/DOWN trên dữ liệu giao dịch tick của DNSE, với **chân trời đánh giá đúng 1 giây**.
 
 Benchmark sử dụng một luồng tín hiệu đã được cố định. Tại mỗi thời điểm vào lệnh, kết quả được xác định bằng biến động giá tick tại mốc thoát sau 1 giây. Repo này đánh giá luồng tín hiệu hiện có; **không huấn luyện một mô hình dự báo độc lập mới trong quá trình chấm điểm**.
@@ -57,7 +55,7 @@ Kho dữ liệu tick bắt đầu từ ngày 15/09/2025. Vì vậy, không có c
 
 Số liệu DA chỉ áp dụng cho những quan sát có đủ dữ liệu tick để xác định giá vào và giá tại mốc đánh giá. Khi báo cáo kết quả, cần phân biệt coverage trên tập quan sát hợp lệ với tỷ lệ các quyết định ban đầu có thể ghép được dữ liệu tick.
 
-## 5. Tái lập và kiểm toán kết quả
+## 5. Tái lập và audit kết quả
 
 Workflow đã xác minh: [GitHub Actions run #48939052619](https://github.com/tvu990034-create/reverse-1-second/actions/runs/48939052619).
 
@@ -75,11 +73,5 @@ Mỗi lần chạy benchmark cần lưu tối thiểu:
 
 Khi thay đổi snapshot dữ liệu, tập quan sát hoặc cấu hình đánh giá, phải ghi nhận đó là một phiên bản benchmark mới. Không gộp kết quả từ các phiên bản khác nhau hoặc âm thầm ghi đè kết quả cũ.
 
-## 6. Giới hạn diễn giải
-
-- DA dưới 50% tự nó không chứng minh chiến lược đảo chiều có lợi nhuận.
-- DA lịch sử không chứng minh hiệu quả trong tương lai.
-- Coverage 100% chỉ mô tả cách chấm điểm trên tập quan sát hợp lệ đã nêu.
-- Kết quả không bao gồm một khẳng định về lợi nhuận ròng sau phí, trượt giá, tác động thị trường hoặc điều kiện khớp lệnh thực tế.
-- Không sử dụng kết quả benchmark này làm căn cứ duy nhất để triển khai giao dịch bằng tiền thật.
+g tiền thật.
 

@@ -1,3 +1,5 @@
+# Reverse — DNSE Tick 1-Second Benchmark
+
 Kho lưu trữ này ghi lại kết quả đánh giá tín hiệu dự báo UP/DOWN trên dữ liệu giao dịch tick của DNSE, với **chân trời đánh giá đúng 1 giây**.
 
 Benchmark sử dụng một luồng tín hiệu đã được cố định. Tại mỗi thời điểm vào lệnh, kết quả được xác định bằng biến động giá tick tại mốc thoát sau 1 giây. Repo này đánh giá luồng tín hiệu hiện có; **không huấn luyện một mô hình dự báo độc lập mới trong quá trình chấm điểm**.
@@ -20,13 +22,13 @@ Mức coverage 100% trong các bảng dưới đây có nghĩa là mọi quan s�
 
 ## 2. Kết quả tổng thể
 
-| Chỉ số | Kết quả |
+| Metric | Value |
 |---|---:|
-| Số quan sát hợp lệ | 11.031 |
-| Số dự đoán đúng / sai | 4.322 / 6.709 |
-| Coverage trên tập được chấm điểm | **100,00%** |
-| **DA — chỉ số chính** | **39,18%** |
-| Tỷ lệ kết quả FLAT (luôn tính sai) | 32,51% |
+| Valid observations | 11,031 |
+| Correct / incorrect predictions | 4,322 / 6,709 |
+| Scored coverage | **100.00%** |
+| **Directional Accuracy (DA)** | **39.18%** |
+| Flat outcome rate (always scored incorrect) | 32.51% |
 
 **Kết quả chính:** DA đạt **39,18%** trên 11.031 quan sát hợp lệ. Tất cả quan sát trong mẫu đều được chấm điểm; các kết quả FLAT vẫn nằm trong mẫu số và được tính là sai.
 
@@ -34,11 +36,11 @@ Mức coverage 100% trong các bảng dưới đây có nghĩa là mọi quan s�
 
 Các quan sát được nhóm theo năm lịch tại Việt Nam (`Asia/Ho_Chi_Minh`) dựa trên thời điểm ra quyết định. Luồng tín hiệu được giữ cố định giữa các năm; bảng này là phân tích theo thời gian của cùng một luồng tín hiệu, không phải các mô hình được huấn luyện riêng theo từng năm.
 
-| Năm | Khoảng thời gian có dữ liệu | Số quan sát | Đúng | DA | Tỷ lệ FLAT | Khoảng tin cậy bootstrap 95% |
+| Year | Available data period | Observations | Correct | DA | Flat rate | 95% bootstrap confidence interval |
 |---|---|---:|---:|---:|---:|---:|
-| 2024 trở về trước | Không có dữ liệu tick lưu trữ phù hợp | — | — | Không có dữ liệu | Không có dữ liệu | Không có dữ liệu |
-| 2025 (một phần năm) | 15/09–31/12/2025 | 2.771 | 1.050 | **37,89%** | 33,96% | [36,21%; 39,50%] |
-| 2026 (một phần năm) | 05/01–26/11/2026 | 8.260 | 3.272 | **39,61%** | 32,02% | [38,52%; 40,79%] |
+| 2024 and earlier | No archived tick data available | — | — | N/A | N/A | N/A |
+| 2025 (partial) | 15 Sep–31 Dec 2025 | 2,771 | 1,050 | **37.89%** | 33.96% | [36.21%, 39.50%] |
+| 2026 (partial) | 05 Jan–26 Nov 2026 | 8,260 | 3,272 | **39.61%** | 32.02% | [38.52%, 40.79%] |
 
 Khoảng tin cậy được tính bằng 4.000 lần bootstrap, lấy mẫu theo cụm ngày giao dịch tại Việt Nam: 74 cụm ngày cho năm 2025 và 220 cụm ngày cho năm 2026. Cả hai giai đoạn đều là dữ liệu không bao phủ toàn bộ năm.
 
@@ -73,5 +75,4 @@ Mỗi lần chạy benchmark cần lưu tối thiểu:
 
 Khi thay đổi snapshot dữ liệu, tập quan sát hoặc cấu hình đánh giá, phải ghi nhận đó là một phiên bản benchmark mới. Không gộp kết quả từ các phiên bản khác nhau hoặc âm thầm ghi đè kết quả cũ.
 
-g tiền thật.
-
+- Không sử dụng kết quả benchmark này làm căn cứ duy nhất để triển khai giao dịch bằng tiền thật.

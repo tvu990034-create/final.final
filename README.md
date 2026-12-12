@@ -69,11 +69,11 @@ Các tháng không có tick được ghi N/A. Tháng có tick nhưng coverage m�
 
 ## 6. Tái lập và audit kết quả
 
-Monthly benchmark rerun and exact reproduction check: [GitHub Actions run #48981785788](https://github.com/tvu990034-create/reverse-1-second/actions/runs/48981785788). Initial standalone reference run: [run #48939052619](https://github.com/tvu990034-create/reverse-1-second/actions/runs/48939052619).
+Frozen-reference monthly/yearly benchmark rerun: [GitHub Actions run #48983231181](https://github.com/tvu990034-create/reverse-1-second/actions/runs/48983231181). Original standalone reference tick run: [run #48939052619](https://github.com/tvu990034-create/reverse-1-second/actions/runs/48939052619). Source archive audit previously completed in [run #48981785788](https://github.com/tvu990034-create/reverse-1-second/actions/runs/48981785788).
 
-Commit của lần chạy tháng: [8cf9cab9e52e7308d08561bd718216d87f6d9b5b](https://github.com/tvu990034-create/reverse-1-second/commit/8cf9cab9e52e7308d08561bd718216d87f6d9b5b).
+Commit đã merge: [b5fc1e9a85b3dfb21820e31c1b33dffdb6ceffe9](https://github.com/tvu990034-create/reverse-1-second/commit/b5fc1e9a85b3dfb21820e31c1b33dffdb6ceffe9).
 
-Unit test matcher, download hai nguồn, benchmark 1 giây, audit DNSE và audit Group7 đều hoàn tất thành công. Benchmark mới tái lập chính xác ledger độc lập trước đó: 11.031/11.031 entry ID khớp; prediction, target, flat/correct flags, giá vào/ra và timestamp vào/ra đều khớp. Full-universe coverage vẫn chỉ 30,67%, chưa đạt yêu cầu 100%. Artifact báo cáo và row-level ledger có trong [Actions run #48981785788](https://github.com/tvu990034-create/reverse-1-second/actions/runs/48981785788).
+Monthly audit giữ nguyên prediction stream từ ledger standalone 1 giây đã xác minh, không fit lại ML catalogue; runner ghép lại raw DNSE tick và so từng dòng với reference ledger. Unit test matcher và bước monthly benchmark đều PASS trên run #48983231181; 11.031/11.031 dòng match lại khớp ID, prediction, target, flat/correct, giá và timestamp. Coverage toàn universe vẫn 30,67%, chưa đạt gate 100%. Audit schema DNSE/Group7 đã PASS trước đó ở run #48981785788. Artifact chi tiết của lần chạy mới có tại [Actions run #48983231181](https://github.com/tvu990034-create/reverse-1-second/actions/runs/48983231181).
 
 Mỗi lần chạy benchmark cần lưu tối thiểu:
 

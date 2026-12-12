@@ -23,10 +23,9 @@ This is an experimental historical benchmark, not a trading system or a profitab
 | Matched entry points | 13,524 | 13,524 |
 | Scored coverage on matched panel | **100.00%** | **100.00%** |
 | **Full-coverage DA — primary** | **37.78%** | 45.74% |
-| Conditional DA — non-flat rows only | 57.27% | 47.96% |
 | Flat outcomes (always scored wrong) | 34.04% | 4.63% |
 
-**Interpretation:** 37.78% is the primary score for this repository because it includes every matched entry and counts flat outcomes as misses. Conditional DA is supplementary only; it must never replace full-coverage DA or be used to claim better overall performance.
+**Primary result:** Full-coverage DA is **37.78%**. Every one of the 13,524 matched entries is scored, and flat outcomes count as incorrect.
 
 ### Data scope and coverage boundary
 
@@ -145,15 +144,15 @@ The supplementary stream has only 27 eligible observations after the recorded co
 
 Install dependencies:
 
-    pip install -r requirements.txt
+ pip install -r requirements.txt
 
 Run the 14-metric benchmark:
 
-    PYTHONPATH=src python scripts/run_prediction_minimization.py
+ PYTHONPATH=src python scripts/run_prediction_minimization.py
 
 Run tests:
 
-    PYTHONPATH=src python -m pytest -q
+ PYTHONPATH=src python -m pytest -q
 
 The report is written to:
 
@@ -281,11 +280,11 @@ Execution uses the signal after candle t closes, enters at the next contiguous f
 
 Run:
 
-    PYTHONPATH=src python scripts/run_trading_risk_degradation.py
+ PYTHONPATH=src python scripts/run_trading_risk_degradation.py
 
 Optional scenario inputs:
 
-    PYTHONPATH=src python scripts/run_trading_risk_degradation.py --fee-points-per-side 0.2 --slippage-points-per-side 0.5
+ PYTHONPATH=src python scripts/run_trading_risk_degradation.py --fee-points-per-side 0.2 --slippage-points-per-side 0.5
 
 The cost values above are examples only, not verified VN30F1M charges or fills. Zero-cost defaults are placeholders and must not be interpreted as realistic net P&L. VND conversion is omitted unless a verified multiplier is supplied using --vnd-per-point.
 

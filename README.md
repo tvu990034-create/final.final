@@ -1,8 +1,46 @@
-# Reverse — VN30F1M Prediction-Metric Minimization
+# Reverse — VN30F1M 1 second DNSE Tick-Horizon Benchmark
 
-This repository evaluates a deliberately poor, full-coverage binary prediction rule on VN30F1M five-minute OHLCV data. The research objective is to **minimize 14 classification metrics** while emitting exactly one UP/DOWN prediction for every eligible next-candle outcome.
+This repository is the named **1 second horizon view** of the reverse research project. It evaluates the same frozen UP/DOWN prediction stream against DNSE tick prices at the 1 second horizon. The underlying prediction engine and the separate five-minute OHLCV / 14-metric negative-control research workflow are retained; this repository does not claim to contain a separately trained 1 second predictor.
 
-This is an experimental negative-control project, not a trading system or a profitability claim.
+This is an experimental historical benchmark, not a trading system or a profitability claim.
+
+## DNSE tick benchmark — 1 second
+
+> **Repository horizon: 1 second.** This repository documents the 1 second evaluation of the frozen engine signal. The prediction stream, entry timestamps and entry prices are held fixed; only the future-price lookup horizon changes. This is a same-signal horizon comparison, **not** a separately trained 1 second model or a separate optimized trading system.
+
+### Fixed comparison protocol
+
+- Shared evaluation panel: **13,524 identical entry ticks** for both the 1-second and 1-minute comparisons.
+- At each entry time (t), evaluate the target as (\operatorname{sign}(P_{t+h}-P_t)), with (h=1 second).
+- Use the engine's original UP/DOWN prediction at that entry. Do not retrain, regenerate, invert, filter or replace predictions between horizons.
+- Score every row. **A flat outcome ((P_{t+h}=P_t)) is always incorrect**; it remains in the denominator. No abstention or flat-row removal is allowed.
+- Primary metric: full-panel DA = correct predictions / **13,524**. Full-panel scored coverage on this matched-entry panel is **100%**.
+
+### Results
+
+| Metric | 1 second (this repository) | 1 minute (comparison) |
+|---|---:|---:|
+| Matched entry points | 13,524 | 13,524 |
+| Scored coverage on matched panel | **100.00%** | **100.00%** |
+| **Full-coverage DA — primary** | **37.78%** | 45.74% |
+| Conditional DA — non-flat rows only | 57.27% | 47.96% |
+| Flat outcomes (always scored wrong) | 34.04% | 4.63% |
+
+**Interpretation:** 37.78% is the primary score for this repository because it includes every matched entry and counts flat outcomes as misses. Conditional DA is supplementary only; it must never replace full-coverage DA or be used to claim better overall performance.
+
+### Data scope and coverage boundary
+
+- DNSE public tick snapshot: `smtrading/VN30F1M_CSV`, revision `5a2e583e8cfc7c8601e90678f56cc0a39fc52d46`.
+- Archived snapshot size: **28,182,523 ticks**, from **15 September 2025** through **11 December 2026**.
+- The 13,524 entries are the common subset for which the required entry and both future-horizon tick prices are available. This is **100% scoring coverage within the matched 13,524-entry panel**, not 100% tick availability for every eligible engine decision: the archived matching report records 13,524 matched entries out of 35,969 eligible OOS decisions (37.60%).
+- The tick history begins in September 2025; these tick-horizon scores do not provide tick-based validation for 2024.
+- These are results from the archived historical horizon-sweep report, not a new benchmark execution triggered by this README edit.
+
+### Reproducibility and reporting rules
+
+Every future comparison must preserve the same entry IDs, timestamps, signal values, entry prices, source-data revision and denominator across horizons. Persist a row-level evaluation ledger containing at least entry ID/time, prediction, entry tick price, target tick price, horizon, target sign, flat flag and correctness. Record the data fingerprint and code/config revision. If the entry panel or data snapshot changes, label it as a new benchmark version and do not overwrite or silently compare it with these results.
+
+The repository name selects the displayed target horizon; it does **not** imply that the underlying five-minute signal engine has been retrained for that horizon.
 
 ## 1. Current retained engine
 

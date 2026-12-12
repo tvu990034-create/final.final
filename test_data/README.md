@@ -65,3 +65,10 @@ GitHub Actions run [#48981785788](https://github.com/tvu990034-create/reverse-1-
 - Group7 candidate audit: PASS.
 
 Result: 39.18% DA on the matched subset (11,031 rows), but only 30.67% coverage of the full 35,969-decision OOS universe. The 100% coverage acceptance gate remains **NOT MET**. The monthly report, year/month CSVs and full row ledger are attached to the Actions artifact `monthly-one-second-da`.
+
+
+## Frozen-reference monthly benchmark rerun (12 December 2026)
+
+Run [#48983231181](https://github.com/tvu990034-create/reverse-1-second/actions/runs/48983231181) re-matches the frozen standalone 1-second prediction ledger to raw DNSE trades. It does not refit the stochastic ML models. Unit tests and the monthly benchmark step passed, and all 11,031 matched rows reproduce the reference IDs, predictions, labels, prices and timestamps exactly. The complete source audit had already passed in [run #48981785788](https://github.com/tvu990034-create/reverse-1-second/actions/runs/48981785788).
+
+The latest verified metrics remain 39.18% DA on 11,031 matched rows, with 30.67% coverage over all 35,969 OOS decisions. The 100% full-universe coverage gate is not met.

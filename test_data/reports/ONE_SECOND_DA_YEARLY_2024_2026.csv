@@ -1,0 +1,4 @@
+year,eligible_decisions,scored_1s,uncovered,correct,incorrect_including_flats,flat,coverage_pct,da_pct_on_scored_subset,flat_pct_on_scored_subset,cluster_days_scored,da_cluster_bootstrap_95ci_low_pct,da_cluster_bootstrap_95ci_high_pct,year_status
+2024,12742,0,12742,0,0,0,0.000000,,,0,,,NO TICK MATCHES
+2025,12347,2771,9576,1050,1721,941,22.442699,37.892458,33.958860,74,36.211707,39.496732,PARTIAL — DA IS MATCHED SUBSET ONLY
+2026,10880,8260,2620,3272,4988,2645,75.919118,39.612591,32.021792,220,38.524468,40.787205,PARTIAL — DA IS MATCHED SUBSET ONLY

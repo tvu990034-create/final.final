@@ -1,0 +1,73 @@
+name: monthly-1s-da-benchmark
+
+on:
+  pull_request:
+    paths:
+      - "scripts/run_monthly_1s_benchmark.py"
+      - "tests/test_monthly_1s_benchmark.py"
+      - ".github/workflows/monthly-1s-da-benchmark.yml"
+      - "src/reverse/worst_predictor/**"
+      - "src/reverse/data/**"
+      - "data/raw/VN30F1M_5m.csv"
+      - "test_data/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  monthly-one-second-benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install engine and data dependencies
+        run: |
+          pip install -r requirements.txt
+          pip install -r requirements-data.txt
+      - name: Test tick matching edge cases
+        run: pytest -q tests/test_monthly_1s_benchmark.py
+        env:
+          PYTHONPATH: .:src
+      - name: Download pinned DNSE and Group7 datasets
+        run: python scripts/download_test_data.py
+      - name: Download previous verified tick ledger for exact reproduction check
+        uses: actions/download-artifact@v4
+        with:
+          name: tick-horizon-comparison
+          path: test_data/reference
+          repository: ${{ github.repository }}
+          run-id: 48939052619
+          github-token: ${{ github.token }}
+      - name: Run monthly and yearly 1-second DA
+        run: |
+          PYTHONPATH=.:src python scripts/run_monthly_1s_benchmark.py \
+            --tick-path test_data/raw/huggingface_dnse \
+            --reference-ledger test_data/reference/TICK_HORIZON_COMPARISON_STANDALONE_LEDGER.csv \
+            --output-dir test_data/reports
+      - name: Audit downloaded source schemas
+        run: python scripts/audit_test_data.py
+      - name: Audit Group7 historical candidate separately
+        run: python scripts/audit_group7_candidate.py
+      - name: Upload monthly benchmark and row-level results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: monthly-one-second-da
+          path: |
+            test_data/reports/ONE_SECOND_DA_MONTHLY_LATEST.md
+            test_data/reports/ONE_SECOND_DA_MONTHLY_LATEST.json
+            test_data/reports/ONE_SECOND_DA_MONTHLY_LATEST.csv
+            test_data/reports/ONE_SECOND_DA_YEARLY_LATEST.csv
+            test_data/reports/ONE_SECOND_DA_LEDGER_LATEST.csv
+            test_data/download_manifest.json
+            test_data/audit_report.json
+            test_data/reports/GROUP7_HISTORICAL_TICK_AUDIT.json
+            test_data/reports/GROUP7_CANDIDATE_MONTHLY_INVENTORY.csv
+          if-no-files-found: warn
+          retention-days: 90

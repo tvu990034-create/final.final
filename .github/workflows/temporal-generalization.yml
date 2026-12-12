@@ -1,10 +1,7 @@
-name: prediction-metric-minimization
+name: legacy-five-minute-metric-research-manual-only
 
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
+  # Legacy five-minute metric research is not part of the active 1s DA workflow.
   workflow_dispatch:
 
 permissions:

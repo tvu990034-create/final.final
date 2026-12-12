@@ -9,13 +9,6 @@ on:
       - "test_data/**"
       - ".github/workflows/expand-test-data.yml"
   workflow_dispatch:
-  pull_request:
-    paths:
-      - "scripts/download_test_data.py"
-      - "scripts/audit_test_data.py"
-      - "requirements-data.txt"
-      - "test_data/**"
-      - ".github/workflows/expand-test-data.yml"
 permissions:
   contents: read
 jobs:

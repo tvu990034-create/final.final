@@ -18,7 +18,7 @@ Với mỗi quan sát hợp lệ tại thời điểm (t):
 
 **Directional Accuracy (DA)** được tính bằng số dự đoán đúng chia cho tổng số quan sát được chấm điểm. Không loại bỏ kết quả FLAT và không sử dụng cơ chế bỏ qua dự đoán.
 
-Mức coverage 100% trong các bảng dưới đây có nghĩa là mọi quan sát thuộc tập đánh giá hợp lệ đều được chấm điểm. Điều đó không có nghĩa mọi quyết định có thể có đều luôn tìm được tick vào và tick thoát tương ứng trong kho dữ liệu.
+Coverage được tính trên toàn bộ quyết định OOS đã xác định trước: số quyết định có đủ tick vào và tick thoát sau 1 giây chia cho tổng quyết định từ năm 2024 trở đi. Các dòng không ghép được vẫn nằm trong mẫu số và được tính là uncovered.
 
 ## 2. Kết quả tổng thể
 
@@ -26,44 +26,54 @@ Mức coverage 100% trong các bảng dưới đây có nghĩa là mọi quan s�
 |---|---:|
 | Valid observations | 11,031 |
 | Correct / incorrect predictions | 4,322 / 6,709 |
-| Scored coverage | **100.00%** |
+| Full-universe tick coverage | **30.67%** |
 | **Directional Accuracy (DA)** | **39.18%** |
 | Flat outcome rate (always scored incorrect) | 32.51% |
 
-**Kết quả chính:** DA đạt **39,18%** trên 11.031 quan sát hợp lệ. Tất cả quan sát trong mẫu đều được chấm điểm; các kết quả FLAT vẫn nằm trong mẫu số và được tính là sai.
+**Kết quả chính:** DA đạt **39,18% trên tập con 11.031 quan sát ghép được tick**, nhưng coverage trên toàn bộ 35.969 quyết định OOS chỉ là **30,67%**. Có 24.938 quyết định chưa ghép đủ tick vào/ra. Flat vẫn tính sai. Benchmark chưa đạt điều kiện full coverage 100%.
 
 ## 3. Kết quả theo từng năm
 
 Các quan sát được nhóm theo năm lịch tại Việt Nam (`Asia/Ho_Chi_Minh`) dựa trên thời điểm ra quyết định. Luồng tín hiệu được giữ cố định giữa các năm; bảng này là phân tích theo thời gian của cùng một luồng tín hiệu, không phải các mô hình được huấn luyện riêng theo từng năm.
 
-| Year | Available data period | Observations | Correct | DA | Flat rate | 95% bootstrap confidence interval |
-|---|---|---:|---:|---:|---:|---:|
-| 2024 and earlier | No archived tick data available | — | — | N/A | N/A | N/A |
-| 2025 (partial) | 15 Sep–31 Dec 2025 | 2,771 | 1,050 | **37.89%** | 33.96% | [36.21%, 39.50%] |
-| 2026 (partial) | 05 Jan–26 Nov 2026 | 8,260 | 3,272 | **39.61%** | 32.02% | [38.52%, 40.79%] |
+| Year | Eligible OOS decisions | Scored at 1s | Uncovered | Full-universe coverage | Correct | Flat (wrong) | DA on matched subset |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 2024 | 12,742 | 0 | 12,742 | **0.00%** | — | — | N/A |
+| 2025 (partial) | 12,347 | 2,771 | 9,576 | **22.44%** | 1,050 | 941 | **37.89%** |
+| 2026 (partial) | 10,880 | 8,260 | 2,620 | **75.92%** | 3,272 | 2,645 | **39.61%** |
+| **Total** | **35,969** | **11,031** | **24,938** | **30.67%** | **4,322** | **3,586** | **39.18%** |
 
 Khoảng tin cậy được tính bằng 4.000 lần bootstrap, lấy mẫu theo cụm ngày giao dịch tại Việt Nam: 74 cụm ngày cho năm 2025 và 220 cụm ngày cho năm 2026. Cả hai giai đoạn đều là dữ liệu không bao phủ toàn bộ năm.
 
-Kho dữ liệu tick bắt đầu từ ngày 15/09/2025. Vì vậy, không có cơ sở để báo cáo kết quả kiểm định tick 1 giây cho năm 2024 hoặc các năm trước đó.
+Kho tick DNSE công khai bắt đầu từ 15/09/2025. Vì vậy, không có DA cho năm 2024 hoặc tháng 01–08/2025; các khoảng đó được ghi N/A, coverage 0%, không gán DA bằng 0%. Báo cáo DA và coverage theo từng tháng (2024-01 đến 2026-11) nằm tại [bảng tháng](test_data/reports/ONE_SECOND_DA_MONTHLY_2024_2026.md) và [CSV](test_data/reports/ONE_SECOND_DA_MONTHLY_2024_2026.csv).
 
 ## 4. Phạm vi dữ liệu và giới hạn
 
 - Nguồn snapshot tick DNSE: [smtrading/VN30F1M_CSV](https://huggingface.co/datasets/smtrading/VN30F1M_CSV).
 - Revision dữ liệu: `5a2e583e8cfc7c8601e90678f56cc0a39fc52d46`.
-- Quy mô snapshot được ghi nhận: **28.182.523 tick**.
+- Quy mô snapshot đã tải và audit: **28.570.664 tick**, trong 305 file ngày.
 - Khoảng thời gian của snapshot: **15/09/2025–11/12/2026**.
 - Kết quả benchmark được báo cáo ở trên có dữ liệu quyết định đến **26/11/2026**.
-- Không có dữ liệu tick lưu trữ phù hợp trước ngày 15/09/2025; không ngoại suy kết quả cho giai đoạn này.
+- Snapshot DNSE hiện tại không có ngày tick trước 15/09/2025. Ứng viên Group7 bổ sung 2.147.855 dòng tick từ 15/01/2021 đến 20/12/2023, nhưng chưa được đưa vào DA chính: timezone/roll rule không được tài liệu hóa, 97.705 dòng thiếu quantity (4,55%), và năm 2023 là giai đoạn phát triển/chọn engine.
 
 Số liệu DA chỉ áp dụng cho những quan sát có đủ dữ liệu tick để xác định giá vào và giá tại mốc đánh giá. Khi báo cáo kết quả, cần phân biệt coverage trên tập quan sát hợp lệ với tỷ lệ các quyết định ban đầu có thể ghép được dữ liệu tick.
 
-## 5. Tái lập và audit kết quả
+## 5. Bảng kết quả theo tháng và audit dữ liệu lịch sử
 
-Workflow đã xác minh: [GitHub Actions run #48939052619](https://github.com/tvu990034-create/reverse-1-second/actions/runs/48939052619).
+- [DA từng tháng và bootstrap CI](test_data/reports/ONE_SECOND_DA_MONTHLY_2024_2026.md).
+- [CSV DA từng tháng](test_data/reports/ONE_SECOND_DA_MONTHLY_2024_2026.csv).
+- [Kiểm tra dữ liệu tick Group7 2021–2023](test_data/reports/GROUP7_HISTORICAL_TICK_AUDIT.json).
+- [Số tick Group7 theo từng tháng](test_data/reports/GROUP7_CANDIDATE_MONTHLY_INVENTORY.csv).
 
-Commit nguồn của lần chạy: [b74869331b64394e645c14781ad68ce8cfabdc5b](https://github.com/tvu990034-create/reverse-1-second/commit/b74869331b64394e645c14781ad68ce8cfabdc5b).
+Các tháng không có tick được ghi N/A. Tháng có tick nhưng coverage một phần chỉ báo DA trên tập con đã match; coverage luôn hiển thị cạnh DA.
 
-Các job benchmark tick và bộ kiểm thử cốt lõi của workflow đã hoàn tất thành công. Workflow sử dụng snapshot DNSE được ghim phiên bản và lưu các bảng kê đánh giá theo từng dòng.
+## 6. Tái lập và audit kết quả
+
+Monthly benchmark rerun and exact reproduction check: [GitHub Actions run #48981785788](https://github.com/tvu990034-create/reverse-1-second/actions/runs/48981785788). Initial standalone reference run: [run #48939052619](https://github.com/tvu990034-create/reverse-1-second/actions/runs/48939052619).
+
+Commit của lần chạy tháng: [8cf9cab9e52e7308d08561bd718216d87f6d9b5b](https://github.com/tvu990034-create/reverse-1-second/commit/8cf9cab9e52e7308d08561bd718216d87f6d9b5b).
+
+Unit test matcher, download hai nguồn, benchmark 1 giây, audit DNSE và audit Group7 đều hoàn tất thành công. Benchmark mới tái lập chính xác ledger độc lập trước đó: 11.031/11.031 entry ID khớp; prediction, target, flat/correct flags, giá vào/ra và timestamp vào/ra đều khớp. Full-universe coverage vẫn chỉ 30,67%, chưa đạt yêu cầu 100%. Artifact báo cáo và row-level ledger có trong [Actions run #48981785788](https://github.com/tvu990034-create/reverse-1-second/actions/runs/48981785788).
 
 Mỗi lần chạy benchmark cần lưu tối thiểu:
 

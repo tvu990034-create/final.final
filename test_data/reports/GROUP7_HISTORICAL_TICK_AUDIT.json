@@ -1,0 +1,32 @@
+{
+  "source": "algotrade-education/Group7 Google Drive candidate",
+  "rows": 2147855,
+  "first_timestamp": "2021-01-15T10:29:55.249470",
+  "last_timestamp": "2023-12-20T14:45:16.676452",
+  "distinct_contract_symbols": 36,
+  "contracts": [
+    "VN30F2101","VN30F2102","VN30F2103","VN30F2104","VN30F2105","VN30F2106",
+    "VN30F2107","VN30F2108","VN30F2109","VN30F2110","VN30F2111","VN30F2112",
+    "VN30F2201","VN30F2202","VN30F2203","VN30F2204","VN30F2205","VN30F2206",
+    "VN30F2207","VN30F2208","VN30F2209","VN30F2210","VN30F2211","VN30F2212",
+    "VN30F2301","VN30F2302","VN30F2303","VN30F2304","VN30F2305","VN30F2306",
+    "VN30F2307","VN30F2308","VN30F2309","VN30F2310","VN30F2311","VN30F2312"
+  ],
+  "missing_timestamp_rows": 0,
+  "missing_price_rows": 0,
+  "nonpositive_price_rows": 0,
+  "missing_quantity_rows": 97705,
+  "missing_quantity_pct": 4.5489569826641,
+  "negative_quantity_rows": 0,
+  "duplicate_datetime_contract_rows": 0,
+  "out_of_order_timestamp_rows": 5,
+  "timezone_documented": false,
+  "contract_roll_rule_documented": false,
+  "admitted_to_canonical_da_benchmark": false,
+  "rejection_reasons": [
+    "source does not document timezone/contract roll procedure",
+    "quantity missing in 97,705 rows; current engine consumes OHLCV volume",
+    "no continuous-contract front-month stitching supplied with source",
+    "original active 2023 model selection/fit would make a same-period 2023 score non-independent"
+  ]
+}

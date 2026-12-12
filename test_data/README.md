@@ -36,3 +36,32 @@ Outputs:
 - DNSE authentication: https://developers.dnse.com.vn/docs/guide/faq/
 - Group7 source notes: https://github.com/algotrade-education/Group7
 - DNSE public archive: https://huggingface.co/datasets/smtrading/VN30F1M_CSV
+
+
+## Verified acquisition and monthly coverage audit (12 December 2026)
+
+The completed GitHub Actions acquisition run downloaded:
+- **DNSE public archive:** 305 daily compressed files, 28,570,664 trade rows, 2025-09-15 through 2026-12-11.
+- **Group7 historical candidate:** 2,147,855 rows, 2021-01-15 through 2023-12-20, 36 contract symbols.
+
+The Group7 file passed basic timestamp/price parsing and has zero duplicate (timestamp, contract) keys, but it is **not accepted** for canonical 1-second DA:
+- source timezone and contract roll rule are undocumented;
+- 97,705 quantity values are missing (4.55%);
+- the current engine consumes OHLCV volume, and the 2023 period was used for model development/selection.
+
+The verified benchmark has 35,969 eligible OOS decisions and 11,031 matched 1-second rows: **30.67% full-universe coverage**. The old 100% figure referred only to the matched subset and must not be called full decision-universe coverage.
+
+See reports/ONE_SECOND_DA_MONTHLY_2024_2026.md for DA and coverage by month from 2024-01 through 2026-11, and reports/GROUP7_CANDIDATE_MONTHLY_INVENTORY.csv for candidate raw-tick availability.
+
+
+## Latest monthly benchmark rerun (12 December 2026)
+
+GitHub Actions run [#48981785788](https://github.com/tvu990034-create/reverse-1-second/actions/runs/48981785788) completed successfully:
+- tick-matching unit tests: PASS;
+- pinned DNSE and Group7 downloads: PASS;
+- monthly/yearly 1-second benchmark: PASS;
+- exact row-level reference equality: PASS (11,031/11,031 rows: IDs, predictions, targets, flat/correct labels, prices and timestamps);
+- DNSE source audit: PASS;
+- Group7 candidate audit: PASS.
+
+Result: 39.18% DA on the matched subset (11,031 rows), but only 30.67% coverage of the full 35,969-decision OOS universe. The 100% coverage acceptance gate remains **NOT MET**. The monthly report, year/month CSVs and full row ledger are attached to the Actions artifact `monthly-one-second-da`.

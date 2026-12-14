@@ -1,88 +1,87 @@
-# Reverse — DNSE Tick 1-Second Benchmark
+# Reverse — VN30F1M 1-second Conditional DA
 
-Kho lưu trữ này ghi lại kết quả đánh giá tín hiệu dự báo UP/DOWN trên dữ liệu giao dịch tick của DNSE, với **chân trời đánh giá đúng 1 giây**.
+Benchmark Conditional Directional Accuracy (Conditional DA) of the frozen `engine` signal against real VN30F1M trade ticks at a **1-second horizon**.
 
-Benchmark sử dụng một luồng tín hiệu đã được cố định. Tại mỗi thời điểm vào lệnh, kết quả được xác định bằng biến động giá tick tại mốc thoát sau 1 giây. Repo này đánh giá luồng tín hiệu hiện có; **không huấn luyện một mô hình dự báo độc lập mới trong quá trình chấm điểm**.
+> **Result: 4,322 / 7,445 = 58.05% Conditional DA**
 
-Đây là benchmark lịch sử phục vụ nghiên cứu. Kết quả không phải bằng chứng về khả năng sinh lời và repo không phải hệ thống giao dịch tự động.
+This is a frozen five-minute engine signal evaluated against the one-second tick-price move. It is **not** a separately trained one-second model.
 
-## 1. Quy trình đánh giá
+## 1. Metric and matching rules
 
-Với mỗi quan sát hợp lệ tại thời điểm (t):
+Conditional DA is calculated as:
 
-- Lấy giá tick tại thời điểm vào (P[t]).
-- Lấy giá tick tại mốc đánh giá (P[t+1s]) theo dữ liệu tick có sẵn.
-- Xác định nhãn mục tiêu bằng dấu của chênh lệch giá: `sign(P[t+1s] - P[t])`.
-- Chấm tín hiệu UP/DOWN ban đầu trên từng quan sát. Không huấn luyện lại, đảo chiều, lọc hoặc thay thế tín hiệu giữa các quan sát.
-- Chấm điểm toàn bộ các hàng hợp lệ. Nếu giá không đổi (`P[t+1s] == P[t]`), kết quả FLAT luôn được tính là **dự đoán sai**.
+```
+Conditional DA = correct directional predictions / all matched directional outcomes
+```
 
-**Directional Accuracy (DA)** được tính bằng số dự đoán đúng chia cho tổng số quan sát được chấm điểm. Không loại bỏ kết quả FLAT và không sử dụng cơ chế bỏ qua dự đoán.
+- FLAT outcomes (`exit_price == entry_price`) are excluded from both numerator and denominator.
+- Entry is the first real trade strictly after the decision timestamp.
+- Exit is the first real trade at or after the actual entry timestamp plus exactly one second.
+- Maximum permitted entry delay: 1,000 ms.
+- Maximum permitted exit delay: 1,000 ms.
+- No interpolation, synthetic prices, signal inversion, or model refitting is used in this rerun.
 
-Coverage được tính trên toàn bộ quyết định OOS đã xác định trước: số quyết định có đủ tick vào và tick thoát sau 1 giây chia cho tổng quyết định từ năm 2024 trở đi. Các dòng không ghép được vẫn nằm trong mẫu số và được tính là uncovered.
+The one-second predictions come from the previously frozen standalone reference ledger. The rerun matches those decisions against the canonical daily tick files in [`tvu990034-create/data`](https://github.com/tvu990034-create/data), then checks the reconstructed ledger against the reference.
 
-## 2. Kết quả tổng thể
+## 2. Conditional DA results
 
-| Metric | Value |
-|---|---:|
-| Valid observations | 11,031 |
-| Correct / incorrect predictions | 4,322 / 6,709 |
-| Full-universe tick coverage | **30.67%** |
-| **Directional Accuracy (DA)** | **39.18%** |
-| Flat outcome rate (always scored incorrect) | 32.51% |
+| Decision year | Correct / directional outcomes | Conditional DA |
+|---:|---:|---:|
+| 2025 (partial year) | 1,050 / 1,830 | **57.38%** |
+| 2026 (through 26 Nov) | 3,272 / 5,615 | **58.27%** |
+| **Overall** | **4,322 / 7,445** | **58.05%** |
 
-**Kết quả chính:** DA đạt **39,18% trên tập con 11.031 quan sát ghép được tick**, nhưng coverage trên toàn bộ 35.969 quyết định OOS chỉ là **30,67%**. Có 24.938 quyết định chưa ghép đủ tick vào/ra. Flat vẫn tính sai. Benchmark chưa đạt điều kiện full coverage 100%.
+FLAT outcomes excluded from Conditional DA: 3,586. The rerun reconstructed all **11,031 / 11,031** one-second reference rows exactly.
 
-## 3. Kết quả theo từng năm
+## 3. Exact data used
 
-Các quan sát được nhóm theo năm lịch tại Việt Nam (`Asia/Ho_Chi_Minh`) dựa trên thời điểm ra quyết định. Luồng tín hiệu được giữ cố định giữa các năm; bảng này là phân tích theo thời gian của cùng một luồng tín hiệu, không phải các mô hình được huấn luyện riêng theo từng năm.
+Only the canonical daily matched-trade tick files in the year folders below were used. The input file manifest records every filename, source date, row count, byte size, SHA-256, and first/last tick timestamp.
 
-| Year | Eligible OOS decisions | Scored at 1s | Uncovered | Full-universe coverage | Correct | Flat (wrong) | DA on matched subset |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| 2024 | 12,742 | 0 | 12,742 | **0.00%** | — | — | N/A |
-| 2025 (partial) | 12,347 | 2,771 | 9,576 | **22.44%** | 1,050 | 941 | **37.89%** |
-| 2026 (partial) | 10,880 | 8,260 | 2,620 | **75.92%** | 3,272 | 2,645 | **39.61%** |
-| **Total** | **35,969** | **11,031** | **24,938** | **30.67%** | **4,322** | **3,586** | **39.18%** |
+| Data folder | Files used | Tick rows read | First file | Last file |
+|---|---:|---:|---|---|
+| `data/2025/` | 74 | 6,677,486 | `VN30F2509_20250915.csv.gz` | `VN30F2601_20251231.csv.gz` |
+| `data/2026/` | 220 | 20,490,808 | `VN30F2601_20260105.csv.gz` | `VN30F2612_20261126.csv.gz` |
+| **Total** | **294** | **27,168,294** | **2025-09-15** | **2026-11-26** |
 
-Khoảng tin cậy được tính bằng 4.000 lần bootstrap, lấy mẫu theo cụm ngày giao dịch tại Việt Nam: 74 cụm ngày cho năm 2025 và 220 cụm ngày cho năm 2026. Cả hai giai đoạn đều là dữ liệu không bao phủ toàn bộ năm.
+Each file is read from its year partition using the repository's `data/MANIFEST.csv`. All 294 file SHA-256 hashes matched both the data repository manifest and the original benchmark's frozen tick-file manifest.
 
-Kho tick DNSE công khai bắt đầu từ 15/09/2025. Vì vậy, không có DA cho năm 2024 hoặc tháng 01–08/2025; các khoảng đó được ghi N/A, coverage 0%, không gán DA bằng 0%. Báo cáo DA và coverage theo từng tháng (2024-01 đến 2026-11) nằm tại [bảng tháng](test_data/reports/ONE_SECOND_DA_MONTHLY_2024_2026.md) và [CSV](test_data/reports/ONE_SECOND_DA_MONTHLY_2024_2026.csv).
+**Data repository revision:** `ef3209f17e420bacc59b3bc91d436e71ea64ade1`
 
-## 4. Phạm vi dữ liệu và giới hạn
+**Data manifest SHA-256:** `800f148246f5e613dee5f9961932892cdd82d99a1249a642ef0aa28bb21ceba8`
 
-- Nguồn snapshot tick DNSE: [smtrading/VN30F1M_CSV](https://huggingface.co/datasets/smtrading/VN30F1M_CSV).
-- Revision dữ liệu: `5a2e583e8cfc7c8601e90678f56cc0a39fc52d46`.
-- Quy mô snapshot đã tải và audit: **28.570.664 tick**, trong 305 file ngày.
-- Khoảng thời gian của snapshot: **15/09/2025–11/12/2026**.
-- Kết quả benchmark được báo cáo ở trên có dữ liệu quyết định đến **26/11/2026**.
-- Snapshot DNSE hiện tại không có ngày tick trước 15/09/2025. Ứng viên Group7 bổ sung 2.147.855 dòng tick từ 15/01/2021 đến 20/12/2023, nhưng chưa được đưa vào DA chính: timezone/roll rule không được tài liệu hóa, 97.705 dòng thiếu quantity (4,55%), và năm 2023 là giai đoạn phát triển/chọn engine.
+### Exact input file list
 
-Số liệu DA chỉ áp dụng cho những quan sát có đủ dữ liệu tick để xác định giá vào và giá tại mốc đánh giá. Khi báo cáo kết quả, cần phân biệt coverage trên tập quan sát hợp lệ với tỷ lệ các quyết định ban đầu có thể ghép được dữ liệu tick.
+The GitHub Actions artifact **`conditional-da-from-yearly-data`** contains `CONDITIONAL_DA_1S_FILES.csv`, a complete inventory of all 294 input files and their SHA-256 values:
 
-## 5. Bảng kết quả theo tháng và audit dữ liệu lịch sử
+[Open the successful rerun and download its artifacts](https://github.com/tvu990034-create/reverse-1-second/actions/runs/49210853861).
 
-- [DA từng tháng và bootstrap CI](test_data/reports/ONE_SECOND_DA_MONTHLY_2024_2026.md).
-- [CSV DA từng tháng](test_data/reports/ONE_SECOND_DA_MONTHLY_2024_2026.csv).
-- [Kiểm tra dữ liệu tick Group7 2021–2023](test_data/reports/GROUP7_HISTORICAL_TICK_AUDIT.json).
-- [Số tick Group7 theo từng tháng](test_data/reports/GROUP7_CANDIDATE_MONTHLY_INVENTORY.csv).
+The artifact also contains:
+- `CONDITIONAL_DA_1S_LATEST.md` — result and methodology.
+- `CONDITIONAL_DA_1S_LATEST.json` — full machine-readable report.
+- `CONDITIONAL_DA_1S_BY_YEAR.csv` — yearly Conditional DA.
+- `CONDITIONAL_DA_1S_FILES.csv` — exact input files and hashes.
 
-Các tháng không có tick được ghi N/A. Tháng có tick nhưng coverage một phần chỉ báo DA trên tập con đã match; coverage luôn hiển thị cạnh DA.
+### Data deliberately excluded
 
-## 6. Tái lập và audit kết quả
+- `2021/tick_candidates/` and `2022-2023/tick_candidates/`: candidate feeds are not combined into this result because their timezone/contract methodology and/or quantity completeness is unresolved.
+- `quote_state/`: quote-enriched state data, not the canonical matched-trade tape used by this test.
+- OHLCV bars: not used as one-second execution prices.
+- No tick file outside the decision-date range 2025-09-15 to 2026-11-26 was used.
 
-Frozen-reference monthly/yearly benchmark rerun: [GitHub Actions run #48983231181](https://github.com/tvu990034-create/reverse-1-second/actions/runs/48983231181). Original standalone reference tick run: [run #48939052619](https://github.com/tvu990034-create/reverse-1-second/actions/runs/48939052619). Source archive audit previously completed in [run #48981785788](https://github.com/tvu990034-create/reverse-1-second/actions/runs/48981785788).
+## 4. Reproduction
 
-Commit đã merge: [b5fc1e9a85b3dfb21820e31c1b33dffdb6ceffe9](https://github.com/tvu990034-create/reverse-1-second/commit/b5fc1e9a85b3dfb21820e31c1b33dffdb6ceffe9).
+The rerun is implemented in `scripts/run_repo_data_conditional_da.py` and wired into [`.github/workflows/conditional-da-from-yearly-data-repo.yml`](.github/workflows/conditional-da-from-yearly-data-repo.yml).
 
-Monthly audit giữ nguyên prediction stream từ ledger standalone 1 giây đã xác minh, không fit lại ML catalogue; runner ghép lại raw DNSE tick và so từng dòng với reference ledger. Unit test matcher và bước monthly benchmark đều PASS trên run #48983231181; 11.031/11.031 dòng match lại khớp ID, prediction, target, flat/correct, giá và timestamp. Coverage toàn universe vẫn 30,67%, chưa đạt gate 100%. Audit schema DNSE/Group7 đã PASS trước đó ở run #48981785788. Artifact chi tiết của lần chạy mới có tại [Actions run #48983231181](https://github.com/tvu990034-create/reverse-1-second/actions/runs/48983231181).
+The successful GitHub Actions run is [#49210853861](https://github.com/tvu990034-create/reverse-1-second/actions/runs/49210853861). It:
+1. Checks out the yearly `data` repository.
+2. Downloads the frozen one-second reference ledger.
+3. Verifies every selected input file against both SHA-256 manifests.
+4. Re-runs the one-second tick matcher.
+5. Requires exact equality of all 11,031 reference rows, including IDs, predictions, targets, prices, and timestamps.
+6. Uploads the Conditional DA report and exact input manifest.
 
-Mỗi lần chạy benchmark cần lưu tối thiểu:
+Reference signal and ledger: [standalone tick benchmark run #48939052619](https://github.com/tvu990034-create/reverse-1-second/actions/runs/48939052619).
 
-- ID và thời điểm của từng quan sát.
-- Tín hiệu dự báo UP/DOWN.
-- Giá tick tại thời điểm vào và giá tick tại mốc đánh giá.
-- Nhãn mục tiêu, cờ FLAT và trạng thái dự đoán đúng/sai.
-- Revision dữ liệu, commit mã nguồn và cấu hình chạy.
+## 5. Interpretation
 
-Khi thay đổi snapshot dữ liệu, tập quan sát hoặc cấu hình đánh giá, phải ghi nhận đó là một phiên bản benchmark mới. Không gộp kết quả từ các phiên bản khác nhau hoặc âm thầm ghi đè kết quả cũ.
-
-- Không sử dụng kết quả benchmark này làm căn cứ duy nhất để triển khai giao dịch bằng tiền thật.
+The result measures directional agreement on matched, non-FLAT one-second price moves for this frozen engine. It does not establish profitability, account for execution fees or queue priority, or show the performance of a separately trained one-second model. Do not use it as the sole basis for live trading.

@@ -33,3 +33,6 @@ Thumbs.db
 test_data/raw/**
 !test_data/raw/.gitkeep
 test_data/work/**
+
+# External data sources (large tick files)
+external/

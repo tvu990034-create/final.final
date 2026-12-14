@@ -42,7 +42,13 @@ def discover_tick_files(root, start_local, end_local):
     
     def is_canonical_tick_file(path):
         path_str = str(path).replace("\\", "/")
-        if "/2025/" not in path_str and "/2026/" not in path_str:
+        # Accept all year folders 2020-2026
+        year_found = False
+        for year in ["2020", "2021", "2022", "2023", "2024", "2025", "2026"]:
+            if f"/{year}/" in path_str:
+                year_found = True
+                break
+        if not year_found:
             return False
         if "tick_candidates" in path_str or "candidate" in path_str.lower() or "quote_state" in path_str.lower():
             return False
@@ -51,7 +57,7 @@ def discover_tick_files(root, start_local, end_local):
         parts = path_str.split("/")
         year_idx = -1
         for i, part in enumerate(parts):
-            if part in ["2025", "2026"]:
+            if part in ["2020", "2021", "2022", "2023", "2024", "2025", "2026"]:
                 year_idx = i
                 break
         if year_idx == -1:
@@ -453,10 +459,10 @@ def run_aggressive_benchmark(tick_path: Path, output_dir: Path):
     if bar_ts.isna().any() or not bar_ts.is_monotonic_increasing:
         raise ValueError("invalid/non-monotonic source OHLCV timestamps")
     
-    # OOS period: 2024 onwards
-    oos = bar_ts.dt.year.to_numpy() >= 2024
+    # OOS period: ALL available data (2020 onwards)
+    oos = bar_ts.dt.year.to_numpy() >= 2020
     if not oos.any():
-        raise RuntimeError("no 2024+ OOS decision universe")
+        raise RuntimeError("no 2020+ OOS decision universe")
     
     decision_time = bar_ts + pd.Timedelta(minutes=5)
     decisions = pd.DataFrame({
@@ -522,15 +528,18 @@ def run_aggressive_benchmark(tick_path: Path, output_dir: Path):
     ledger_with_features = ledger.merge(decisions_with_pred, on="entry_id", how="left")
     ledger_with_features = ledger_with_features.merge(tick_features, on="entry_id", how="left")
     
-    # Prepare training data (use 2025 for training, 2026 for testing)
-    train_mask = ledger_with_features["year"] == "2025"
-    test_mask = ledger_with_features["year"] == "2026"
+    # Prepare training data - use 2025 for training, 2026 for testing
+    train_years = ["2025"]
+    test_years = ["2026"]
+    
+    train_mask = ledger_with_features["year"].isin(train_years)
+    test_mask = ledger_with_features["year"].isin(test_years)
     
     train_data = ledger_with_features[train_mask]
     test_data = ledger_with_features[test_mask]
     
-    print(f"   Training data: {len(train_data)} rows (2025)")
-    print(f"   Test data: {len(test_data)} rows (2026)")
+    print(f"   Training data: {len(train_data)} rows ({', '.join(train_years)})")
+    print(f"   Test data: {len(test_data)} rows ({', '.join(test_years)})")
     
     # Train models
     print("\n10. Training models...")
@@ -656,7 +665,7 @@ def run_aggressive_benchmark(tick_path: Path, output_dir: Path):
             continue
         
         metrics = calculate_metrics(filtered_data)
-        eligible_decisions = len(decisions[decisions["year"] == "2026"])
+        eligible_decisions = len(decisions[decisions["year"].isin(test_years)])
         coverage = len(filtered_data) / eligible_decisions if eligible_decisions > 0 else 0
         
         if metrics["conditional_da_pct"] is None:
@@ -681,7 +690,7 @@ def run_aggressive_benchmark(tick_path: Path, output_dir: Path):
             continue
         
         metrics = calculate_metrics(filtered_data)
-        eligible_decisions = len(decisions[decisions["year"] == "2026"])
+        eligible_decisions = len(decisions[decisions["year"].isin(test_years)])
         coverage = len(filtered_data) / eligible_decisions if eligible_decisions > 0 else 0
         
         if metrics["conditional_da_pct"] is None:
@@ -706,7 +715,7 @@ def run_aggressive_benchmark(tick_path: Path, output_dir: Path):
             continue
         
         metrics = calculate_metrics(filtered_data)
-        eligible_decisions = len(decisions[decisions["year"] == "2026"])
+        eligible_decisions = len(decisions[decisions["year"].isin(test_years)])
         coverage = len(filtered_data) / eligible_decisions if eligible_decisions > 0 else 0
         
         if metrics["conditional_da_pct"] is None:
@@ -732,7 +741,7 @@ def run_aggressive_benchmark(tick_path: Path, output_dir: Path):
                 continue
             
             metrics = calculate_metrics(filtered_data)
-            eligible_decisions = len(decisions[decisions["year"] == "2026"])
+            eligible_decisions = len(decisions[decisions["year"].isin(test_years)])
             coverage = len(filtered_data) / eligible_decisions if eligible_decisions > 0 else 0
             
             if metrics["conditional_da_pct"] is None:
@@ -758,7 +767,7 @@ def run_aggressive_benchmark(tick_path: Path, output_dir: Path):
             continue
         
         metrics = calculate_metrics(filtered_data)
-        eligible_decisions = len(decisions[decisions["year"] == "2026"])
+        eligible_decisions = len(decisions[decisions["year"].isin(test_years)])
         coverage = len(filtered_data) / eligible_decisions if eligible_decisions > 0 else 0
         
         if metrics["conditional_da_pct"] is None:
@@ -785,7 +794,7 @@ def run_aggressive_benchmark(tick_path: Path, output_dir: Path):
                 continue
             
             metrics = calculate_metrics(filtered_data)
-            eligible_decisions = len(decisions[decisions["year"] == "2026"])
+            eligible_decisions = len(decisions[decisions["year"].isin(test_years)])
             coverage = len(filtered_data) / eligible_decisions if eligible_decisions > 0 else 0
             
             if metrics["conditional_da_pct"] is None:
@@ -816,7 +825,7 @@ def run_aggressive_benchmark(tick_path: Path, output_dir: Path):
             continue
         
         metrics = calculate_metrics(filtered_data)
-        eligible_decisions = len(decisions[decisions["year"] == "2026"])
+        eligible_decisions = len(decisions[decisions["year"].isin(test_years)])
         coverage = len(filtered_data) / eligible_decisions if eligible_decisions > 0 else 0
         
         if metrics["conditional_da_pct"] is None:

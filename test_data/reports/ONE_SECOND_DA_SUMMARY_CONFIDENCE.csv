@@ -1,0 +1,2 @@
+metric,correct,directional_outcomes,wrong_directional,conditional_da_pct,flat_outcomes,flat_pct,total_matched,forced_correct,forced_da_pct,high_confidence_count,low_confidence_count,eligible_decisions,coverage_pct,confidence_threshold
+overall,4319,7445,3126,58.012088650100736,4515,37.75083612040134,11960,4319,36.11204013377927,11031,929,35969,33.25085490283299,0.6

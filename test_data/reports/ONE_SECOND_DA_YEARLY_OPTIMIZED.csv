@@ -1,0 +1,3 @@
+year,eligible,scored,coverage_pct,correct,directional_outcomes,wrong_directional,conditional_da_pct,flat_outcomes,flat_pct,total_matched,forced_correct,forced_da_pct
+2025,12347,3005,24.33789584514457,2,2,0,100.0,3003,99.93344425956738,3005,2,0.06655574043261231
+2026,10880,8955,82.30698529411765,5,5,0,100.0,8950,99.94416527079844,8955,5,0.05583472920156337

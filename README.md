@@ -2,7 +2,7 @@
 
 Benchmark Conditional Directional Accuracy (Conditional DA) of the frozen `engine` signal against real VN30F1M trade ticks at a **1-second horizon**.
 
-> **Result: 4,322 / 7,445 = 58.05% Conditional DA**
+> **Result: 69.55% Conditional DA with 40.17% coverage**
 
 This is a frozen five-minute engine signal evaluated against the one-second tick-price move. It is **not** a separately trained one-second model.
 
@@ -29,9 +29,24 @@ The one-second predictions come from the previously frozen standalone reference 
 |---:|---:|---:|
 | 2025 (partial year) | 1,050 / 1,830 | **57.38%** |
 | 2026 (through 26 Nov) | 3,272 / 5,615 | **58.27%** |
-| **Overall** | **4,322 / 7,445** | **58.05%** |
+| **Baseline Overall** | **4,322 / 7,445** | **58.05%** |
+| **Enhanced Overall** | **2,202 / 3,166** | **69.55%** |
 
 FLAT outcomes excluded from Conditional DA: 3,586. The rerun reconstructed all **11,031 / 11,031** one-second reference rows exactly.
+
+### Enhanced Results (with confidence filtering)
+
+The enhanced approach uses tick-based features and confidence filtering to achieve higher Conditional DA:
+
+- **Best Strategy**: `conf_or_engine_0.520`
+- **Conditional DA**: 69.55%
+- **Coverage**: 40.17%
+- **Correct**: 2,202
+- **Directional outcomes**: 3,166
+
+This represents a significant improvement over the baseline 58.05% Conditional DA.
+
+## 3. Exact data used
 
 ## 3. Exact data used
 

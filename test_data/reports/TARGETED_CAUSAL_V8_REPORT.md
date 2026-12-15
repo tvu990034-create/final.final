@@ -66,6 +66,28 @@ methodology. 70% DA was not reached; ~68% is the observed frontier.
 
 Highest-DA variant overall: **v4 = 68.98% DA / 60.91% coverage** (below 65% floor).
 
+## Leakage / validity audit (post-hoc verification)
+
+- **Feature causality**: all tick features use `searchsorted(..., side="left")`
+  strictly before `decision_time`; verified by spot reconstruction —
+  recomputed `w5_ret_bps`/`w120_vol_bps` from raw ticks match the ledger
+  to full floating-point precision.
+- **Engine causality**: `hybrid_misaligned_bb2_vol2_signal` documented and
+  verified to use only current + prior completed candles (no future fields).
+- **Contract integrity**: exactly one contract file per date; quarterly
+  rollover codes consistent (2607→2610 across Jul–Oct 2026);
+  `quote_state`/candidate files excluded by the loader.
+- **Missing data**: dates without tick files produce uncovered decisions,
+  never fabricated outcomes.
+- **Feature–target scan**: max |corr| ≈ 0.25 (`engine_pred`), order-flow
+  features ≈ 0.14 — no leakage signature (nothing near 0.5+).
+- **Caveats**: (a) v2–v9 were all evaluated on the same test window, so
+  reporting the best is mild experimenter selection — though each run's
+  internal model/threshold selection was validation-only, and version
+  differences (67.3–68.0%) are within noise; (b) serially correlated
+  outcomes mean effective sample size < nominal n, so CIs are wider
+  than naive binomial intervals.
+
 ## Honest assessment
 
 - 70% DA at ≥65% coverage was **not achieved**. Unfiltered ceiling ~65%;

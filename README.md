@@ -15,7 +15,11 @@ Research repository for predicting the 1-second directional movement of VN30F1M 
 Pipeline: `scripts/run_1s_targeted_causal_v15.py` (70% DA @ max coverage)
 Max-DA variant: `run_1s_targeted_causal_v13.py` — 70.26% DA / 55.30% cov
 Balanced variant: `run_1s_targeted_causal_v10.py` — 68.65% DA / 68.63% cov
-Reports: `test_data/reports/TARGETED_CAUSAL_V15_REPORT.md` (+ V13, V10)
+**Frozen forward check**: `run_1s_frozen_forward.py` — v15 artifact, absolute
+val-frozen threshold, unseen 2026-11-27 data → 90.91% DA / 60.0% cov
+(n=11 directional, wide CI — see `FORWARD_EVAL_REPORT.md`)
+Reports: `test_data/reports/TARGETED_CAUSAL_V15_REPORT.md` (+ V13, V10),
+`FORWARD_EVAL_REPORT.md`
 Full reproduction guide: `docs/REPRODUCIBILITY.md`
 
 ## Repository layout
@@ -52,6 +56,8 @@ pytest                                          # unit tests
 | `run_1s_targeted_causal_v13.py` | Max-DA variant → **70.26% / 55.30%** |
 | `run_1s_targeted_causal_v10.py` | Balanced variant → 68.65% / 68.63% |
 | `run_1s_targeted_causal_v14.py` | Meta-ensemble, loose DA floor → 69.15% / 60.54% |
+| `run_1s_frozen_forward.py` | **Frozen forward eval** — v15 artifact + absolute val threshold on unseen data |
+| `fetch_manifest_ticks.py` | Download + sha256-verify all MANIFEST.csv tick files |
 | `run_1s_targeted_causal_v8.py` | Previous best — 68.01% DA / 70.84% cov (highest coverage variant) |
 | `run_monthly_1s_benchmark.py` | Monthly DA/coverage benchmark across periods |
 | `run_two_period_oos_acceptance.py` | Two-period OOS acceptance check |

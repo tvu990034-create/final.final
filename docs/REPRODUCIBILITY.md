@@ -80,11 +80,14 @@ Two data sources, both **real market data, no synthetic observations**:
   file in `external/data/data/MANIFEST.csv` with `source_url` and
   `sha256`.
 
-**Acquire:** for each row of `MANIFEST.csv`, download `source_url` to
-`external/data/data/<year>/<filename>` and verify `sha256`. Canonical
+**Acquire:** `python scripts/fetch_manifest_ticks.py` downloads every row
+of `MANIFEST.csv` from its `source_url` into `external/data/data/<year>/`
+and verifies `sha256` (8 workers, resumable via cache). Canonical
 DNSE files start 2025-09-15; `*/tick_candidates/*` (Group7 2021–2023)
 exists in the archive but is **excluded** by `discover_tick_files`
 (unverified timezone/roll semantics — documented rejection, not silent).
+`scripts/download_test_data.py` + `audit_test_data.py` reproduce the
+raw acquisition into `test_data/raw/` for auditing.
 
 The benchmark run used **294 canonical files → 27,168,294 ticks**.
 `scripts/download_test_data.py` + `audit_test_data.py` reproduce the
@@ -222,6 +225,26 @@ Other variants: same command with `_v8`, `_v10`, `_v13`, `_v14`
 filenames. v1 uses `python scripts/run_1s_targeted_causal.py`.
 
 ---
+
+## 5b. Frozen forward evaluation (post-audit)
+
+An independent audit flagged that rank-fraction strategies recompute
+their quantile on the scored frame (transductive) and that OOF fold
+scalers were fit on all train rows. `scripts/run_1s_frozen_forward.py`
+fixes both and evaluates the frozen v15 artifact on the only market data
+newer than the benchmark (2026-11-27 session, 29 bars):
+
+- threshold `tau=0.433732` frozen as an absolute constant from
+  validation scores only;
+- fold scalers fit per-fold inside TimeSeriesSplit;
+- result: **90.91% DA / 60.0% coverage on n=11 directional** —
+  encouraging but statistically inconclusive (CI ≈ 59–100%);
+  see `test_data/reports/FORWARD_EVAL_REPORT.md`.
+
+```bash
+python scripts/fetch_manifest_ticks.py
+python scripts/run_1s_frozen_forward.py
+```
 
 ## 6. Independent verification (no retraining needed)
 

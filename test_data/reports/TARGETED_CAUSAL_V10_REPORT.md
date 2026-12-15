@@ -54,6 +54,7 @@ in this directory.
 | v8 | 68.01% | 70.84% | Highest coverage |
 | **v10** | **68.65%** | **68.63%** | **Best DA @ ≥65% cov** |
 | v11 | 67.28% | 69.75% | Engine vote replicas + VWAP (no gain; removed) |
+| v12 | 68.64% | 66.86% | Magnitude-weighted training (no gain; removed) |
 
 Differences of ±0.6pt are within the ~±2.5pt statistical noise band at
 n≈1,400 directional outcomes; v10 is retained as canonical because it

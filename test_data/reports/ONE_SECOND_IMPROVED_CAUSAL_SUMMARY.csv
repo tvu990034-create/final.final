@@ -1,2 +1,0 @@
-metric,validation_strategy,validation_conditional_da_pct,validation_coverage_pct,test_conditional_da_pct,test_coverage_pct,test_correct,test_directional_outcomes
-1second_improved_causal_price_direction,multi_0.300,58.072916666666664,4.632704300639832,58.3477658468999,79.28308823529412,3369,5774

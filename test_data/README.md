@@ -49,26 +49,4 @@ The Group7 file passed basic timestamp/price parsing and has zero duplicate (tim
 - 97,705 quantity values are missing (4.55%);
 - the current engine consumes OHLCV volume, and the 2023 period was used for model development/selection.
 
-The verified benchmark has 35,969 eligible OOS decisions and 11,031 matched 1-second rows: **30.67% full-universe coverage**. The old 100% figure referred only to the matched subset and must not be called full decision-universe coverage.
-
-See reports/ONE_SECOND_DA_MONTHLY_2024_2026.md for DA and coverage by month from 2024-01 through 2026-11, and reports/GROUP7_CANDIDATE_MONTHLY_INVENTORY.csv for candidate raw-tick availability.
-
-
-## Latest monthly benchmark rerun (12 December 2026)
-
-GitHub Actions run [#48981785788](https://github.com/tvu990034-create/reverse-1-second/actions/runs/48981785788) completed successfully:
-- tick-matching unit tests: PASS;
-- pinned DNSE and Group7 downloads: PASS;
-- monthly/yearly 1-second benchmark: PASS;
-- exact row-level reference equality: PASS (11,031/11,031 rows: IDs, predictions, targets, flat/correct labels, prices and timestamps);
-- DNSE source audit: PASS;
-- Group7 candidate audit: PASS.
-
-Result: 39.18% DA on the matched subset (11,031 rows), but only 30.67% coverage of the full 35,969-decision OOS universe. The 100% coverage acceptance gate remains **NOT MET**. The monthly report, year/month CSVs and full row ledger are attached to the Actions artifact `monthly-one-second-da`.
-
-
-## Frozen-reference monthly benchmark rerun (12 December 2026)
-
-Run [#48983231181](https://github.com/tvu990034-create/reverse-1-second/actions/runs/48983231181) re-matches the frozen standalone 1-second prediction ledger to raw DNSE trades. It does not refit the stochastic ML models. Unit tests and the monthly benchmark step passed, and all 11,031 matched rows reproduce the reference IDs, predictions, labels, prices and timestamps exactly. The complete source audit had already passed in [run #48981785788](https://github.com/tvu990034-create/reverse-1-second/actions/runs/48981785788).
-
-The latest verified metrics remain 39.18% DA on 11,031 matched rows, with 30.67% coverage over all 35,969 OOS decisions. The 100% full-universe coverage gate is not met.
+Final benchmark artifacts (ledgers, summaries, reports) live in `reports/`. The canonical result is `TARGETED_CAUSAL_V8_REPORT.md` — see the main README for details.

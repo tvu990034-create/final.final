@@ -1,0 +1,2 @@
+metric,val_strategy,val_da_pct,val_coverage_pct,test_conditional_da_pct,test_coverage_pct,test_correct,test_directional,unfiltered_da_pct
+1second_targeted_causal_v18,comb0.5_0.37,60.38062283737024,78.12055054579972,66.13095238095238,85.45207341944256,1111,1680,65.99763872491145

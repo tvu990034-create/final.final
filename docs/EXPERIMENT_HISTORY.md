@@ -26,6 +26,7 @@ history (pre-cleanup commits before `71f6fc9`).
 | **v15** | `run_1s_targeted_causal_v15.py` | **70.02** | **56.19** | **canonical: max cov @ val-DA>=63** |
 | v16 | `run_1s_targeted_causal_v16.py` | 66.19 | 81.27 | high-coverage attempt (70% DA target FAILED) |
 | v17 | `run_1s_targeted_causal_v17.py` | 66.13 | 85.45 | +sub-second/microstructure features (joint target FAILED) |
+| v18 | `run_1s_targeted_causal_v18.py` | 66.13 | 85.45 | +expected-value regressors (joint target FAILED, identical outcome) |
 
 ## Forward evaluation (post-artifact, 2026-11-27)
 

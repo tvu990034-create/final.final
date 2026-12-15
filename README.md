@@ -96,6 +96,7 @@ Earlier experimental versions (v2–v7, v9 and ~80 other approaches) were remove
 | v12 | 68.64% | 66.86% | Magnitude-weighted training (no gain; removed) |
 | v16 | 66.19% | 81.27% | Max coverage; 70% DA infeasible at ≥80% cov |
 | v17 | 66.13% | 85.45% | +microstructure features; joint target still infeasible |
+| v18 | 66.13% | 85.45% | +expected-value regression; identical outcome |
 
 An earlier 69.55% DA claim was invalidated (look-ahead leakage + test-set threshold tuning). All reported numbers above are post-fix, leakage-free OOS results. Full audit details: `test_data/reports/TARGETED_CAUSAL_V8_REPORT.md`.
 

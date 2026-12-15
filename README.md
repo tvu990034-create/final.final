@@ -45,7 +45,7 @@ Tick data (27M+ trades) is **not** committed — it is downloaded and hash-verif
 pip install -r requirements.txt
 python scripts/fetch_manifest_ticks.py        # download + sha256-verify tick data (~27M rows)
 python scripts/run_1s_targeted_causal_v15.py   # 70.02% DA / 56.19% cov (~15 min)
-python scripts/audit_v15_evidence.py           # stats CI + execution-cost audit from ledger
+python scripts/audit_v15_evidence.py           # stats CI + execution-cost audit (works for any *_LEDGER.csv)
 pytest                                          # unit tests
 ```
 
@@ -55,6 +55,7 @@ pytest                                          # unit tests
 |--------|---------|
 | `run_1s_targeted_causal.py` | v1 baseline (58.07% DA / 81.53% cov) + shared tick/matching/metrics utilities imported by v8 |
 | `run_1s_targeted_causal_v15.py` | **Canonical** — meta-ensemble, max coverage @ ≥70% DA → **70.02% / 56.19%** |
+| `run_1s_targeted_causal_v16.py` | High-coverage attempt → 66.19% / **81.27%** (70% DA infeasible at this coverage) |
 | `run_1s_targeted_causal_v13.py` | Max-DA variant → **70.26% / 55.30%** |
 | `run_1s_targeted_causal_v10.py` | Balanced variant → 68.65% / 68.63% |
 | `run_1s_targeted_causal_v14.py` | Meta-ensemble, loose DA floor → 69.15% / 60.54% |
@@ -92,6 +93,7 @@ Earlier experimental versions (v2–v7, v9 and ~80 other approaches) were remove
 | **v15** | **70.02%** | **56.19%** | **70% DA @ max coverage — canonical** |
 | v11 | 67.28% | 69.75% | Engine vote replicas (no gain; removed) |
 | v12 | 68.64% | 66.86% | Magnitude-weighted training (no gain; removed) |
+| v16 | 66.19% | 81.27% | Max coverage; 70% DA infeasible at ≥80% cov |
 
 An earlier 69.55% DA claim was invalidated (look-ahead leakage + test-set threshold tuning). All reported numbers above are post-fix, leakage-free OOS results. Full audit details: `test_data/reports/TARGETED_CAUSAL_V8_REPORT.md`.
 

@@ -24,6 +24,7 @@ history (pre-cleanup commits before `71f6fc9`).
 | v13 | `run_1s_targeted_causal_v13.py` | 70.26 | 55.30 | max-DA operating point |
 | v14 | `run_1s_targeted_causal_v14.py` | 69.15 | 60.54 | meta-model ensemble |
 | **v15** | `run_1s_targeted_causal_v15.py` | **70.02** | **56.19** | **canonical: max cov @ val-DA>=63** |
+| v16 | `run_1s_targeted_causal_v16.py` | 66.19 | 81.27 | high-coverage attempt (70% DA target FAILED) |
 
 ## Forward evaluation (post-artifact, 2026-11-27)
 
@@ -36,6 +37,7 @@ tau=0.433732 → **90.91% DA / 60% coverage** on 11 directional decisions
 - v9 model hit-rate + recency weighting: no gain, removed.
 - v11 VWAP-deviation features: no gain, removed.
 - v12 magnitude-weighted training: no gain, removed.
+- v16 70%-DA-at-80%-coverage attempt: coverage achieved, DA 66.19% — target infeasible on this data (see TARGETED_CAUSAL_V16_REPORT.md).
 - ~80 earlier experimental scripts (conditional-DA variants, OHLCV-only,
   direct approaches, alternative horizons) were deleted in cleanup
   `71f6fc9` for repo hygiene; they remain in git history and are listed

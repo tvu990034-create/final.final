@@ -122,12 +122,13 @@ def main() -> None:
     ap.add_argument("--out-dir", default=str(DEFAULT_OUT))
     args = ap.parse_args()
 
-    df = pd.read_csv(args.ledger)
+    ledger_path = Path(args.ledger).resolve()
+    df = pd.read_csv(ledger_path)
     df["local_date"] = pd.to_datetime(df["local_time"]).dt.date.astype(str)
     df["month"] = pd.to_datetime(df["decision_time_utc"], utc=True).dt.to_period("M").astype(str)
 
-    summary_path = Path(args.ledger).with_name(
-        Path(args.ledger).stem.replace("LEDGER", "SUMMARY") + ".csv")
+    summary_path = ledger_path.with_name(
+        ledger_path.stem.replace("LEDGER", "SUMMARY") + ".csv")
     eligible_decisions = None
     if summary_path.exists():
         summ = pd.read_csv(summary_path)
@@ -168,7 +169,7 @@ def main() -> None:
     majority = dir_all["target_direction"].value_counts(normalize=True).max()
 
     out = {
-        "ledger": str(Path(args.ledger).relative_to(ROOT)),
+        "ledger": str(ledger_path.relative_to(ROOT)),
         "selective": {
             "conditional_da_pct": 100 * selective_da,
             "coverage_pct": 100 * coverage,
@@ -195,11 +196,12 @@ def main() -> None:
     }
 
     out_dir = Path(args.out_dir)
-    json_path = out_dir / "V15_EVIDENCE_AUDIT.json"
+    tag = ledger_path.stem.replace("ONE_SECOND_TARGETED_CAUSAL_", "").replace("_LEDGER", "")
+    json_path = out_dir / f"{tag}_EVIDENCE_AUDIT.json"
     json_path.write_text(json.dumps(out, indent=2) + "\n", encoding="utf-8")
 
     md = [
-        "# v15 Evidence Audit",
+        f"# {tag} Evidence Audit",
         "",
         f"Ledger: `{out['ledger']}` — recomputed from committed predictions; no retraining.",
         "",
@@ -229,8 +231,8 @@ def main() -> None:
     for m in monthly:
         md.append(f"| {m['month']} | {m['covered']} | {m['directional']} | "
                   f"{m['da_pct'] if m['da_pct'] is not None else 'N/A'} |")
-    (out_dir / "V15_EVIDENCE_AUDIT.md").write_text("\n".join(md) + "\n", encoding="utf-8")
-    print(json.dumps({"json": str(json_path), "md": str(out_dir / 'V15_EVIDENCE_AUDIT.md')}))
+    (out_dir / f"{tag}_EVIDENCE_AUDIT.md").write_text("\n".join(md) + "\n", encoding="utf-8")
+    print(json.dumps({"json": str(json_path), "md": str(out_dir / f"{tag}_EVIDENCE_AUDIT.md")}))
 
 
 if __name__ == "__main__":

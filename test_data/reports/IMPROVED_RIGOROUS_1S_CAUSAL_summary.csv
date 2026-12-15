@@ -1,0 +1,2 @@
+approach,conditional_da_pct,coverage_pct,correct,directional_outcomes,total_matched,target_flat_count,prediction_flat_count,best_threshold,confidence_threshold,holding_time_mean_ms,holding_time_median_ms,holding_time_max_ms
+improved_rigorous_causal,22.605591909577633,100.0,760,3362,4863,1501,2966,0.3,0.3,1000.0244024264856,1000.008,1001.198

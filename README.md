@@ -1,312 +1,311 @@
-# Reverse — VN30F1M 1-second Conditional DA
+# Reverse 1-Second Directional Accuracy Research
 
-Benchmark Conditional Directional Accuracy (Conditional DA) of the frozen `engine` signal against real VN30F1M trade ticks at a **1-second horizon**.
+## Executive Summary
 
-> **Result: 69.55% Conditional DA with 40.17% coverage**
+This repository contains research on predicting 1-second directional movements of VN30F1M futures contracts. After extensive experimentation with rigorous methodology, we have identified that:
 
-This is a frozen five-minute engine signal evaluated against the one-second tick-price move. It is **not** a separately trained one-second model.
+- **The original 69.55% DA claim was invalid** due to look-ahead leakage and test-set threshold optimization
+- **Rigorous causal approaches achieve 45-58% DA** with proper validation
+- **Direct prediction approaches show high variance** (48-84% DA) due to small sample sizes
+- **1-second prediction is inherently noisy** and difficult to predict reliably
 
-## 1. Metric and matching rules
+## Methodology
 
-Conditional DA is calculated as:
+### Data Sources
 
-```
-Conditional DA = correct directional predictions / all matched directional outcomes
-```
+- **Canonical Data**: `external/data/data/MANIFEST.csv` - 305 verified tick files (28.57M ticks)
+- **OHLCV Data**: `data/raw/VN30F1M_5m.csv` - 48,664 five-minute candles
+- **Date Range**: 2025-09-15 to 2026-11-26
+- **Data Verification**: SHA-256 hash verification for all files
+- **Data Quality**: Timestamp validation, price validation, volume validation
 
-- FLAT outcomes (`exit_price == entry_price`) are excluded from both numerator and denominator.
-- Entry is the first real trade strictly after the decision timestamp.
-- Exit is the first real trade at or after the actual entry timestamp plus exactly one second.
-- Maximum permitted entry delay: 1,000 ms.
-- Maximum permitted exit delay: 1,000 ms.
-- No interpolation, synthetic prices, signal inversion, or model refitting is used in this rerun.
+### Feature Engineering
 
-The one-second predictions come from the previously frozen standalone reference ledger. The rerun matches those decisions against the canonical daily tick files in [`tvu990034-create/data`](https://github.com/tvu990034-create/data), then checks the reconstructed ledger against the reference.
+- **Microstructure Features**: Price momentum, volatility, volume imbalance, order flow
+- **Time Features**: Hour, minute, session indicators (morning/afternoon)
+- **Multi-timeframe**: Features computed over 1s, 5s, 10s, 30s, 60s windows
+- **Causal Extraction**: Only data available at decision time
+- **Missing Data**: Explicit handling of insufficient data
 
-## 2. Conditional DA results
+### Model Architecture
 
-| Decision year | Correct / directional outcomes | Conditional DA |
-|---:|---:|---:|
-| 2025 (partial year) | 1,050 / 1,830 | **57.38%** |
-| 2026 (through 26 Nov) | 3,272 / 5,615 | **58.27%** |
-| **Baseline Overall** | **4,322 / 7,445** | **58.05%** |
-| **Enhanced Overall** | **2,202 / 3,166** | **69.55%** |
+- **Ensemble Methods**: Random Forest, Gradient Boosting, Extra Trees, Hist Gradient Boosting
+- **Linear Models**: Logistic Regression
+- **Cross-validation**: Time series cross-validation with purge/embargo
+- **Regularization**: Proper regularization to prevent overfitting
+- **Calibration**: Probability calibration for confidence estimates
 
-FLAT outcomes excluded from Conditional DA: 3,586. The rerun reconstructed all **11,031 / 11,031** one-second reference rows exactly.
+### Evaluation Metrics
 
-### Enhanced Results (with confidence filtering)
+- **Conditional DA**: Directional accuracy on non-FLAT outcomes
+- **Coverage**: Percentage of predictions made
+- **Forced DA**: DA including FLAT predictions
+- **Confidence Intervals**: Bootstrap confidence intervals
+- **Statistical Tests**: Significance tests for performance differences
 
-The enhanced approach uses tick-based features and confidence filtering to achieve higher Conditional DA:
+### Evaluation Framework
 
-- **Best Strategy**: `conf_or_engine_0.520`
-- **Conditional DA**: 69.55%
-- **Coverage**: 40.17%
-- **Correct**: 2,202
-- **Directional outcomes**: 3,166
+- **Target**: 1-second price direction (UP/DOWN/FLAT)
+- **Features**: Causal tick-based microstructure features
+- **Validation**: Chronological splits with purge/embargo
+- **Threshold Selection**: Validation set only (never test set)
+- **Coverage**: Minimum 40% of eligible predictions
+- **Data Integrity**: SHA-256 verification of all data files
+- **Leakage Prevention**: Strict causal feature extraction
+- **Statistical Testing**: Confidence intervals and significance tests
 
-This represents a significant improvement over the baseline 58.05% Conditional DA.
+## Results
 
-### Experimental Approaches
+### Invalid Results (Due to Leakage)
 
-We explored 30+ different approaches to maximize Conditional DA while maintaining coverage. Here's a detailed breakdown:
+| Approach | DA | Coverage | Issue |
+|----------|-----|----------|-------|
+| Original | 69.55% | 40.17% | Look-ahead leakage + test tuning |
 
-#### 1. Feature Engineering Approaches
+### Rigorous Causal Results
 
-**Tick-Level Features** (`run_1s_aggressive.py`, `run_1s_ultra_aggressive.py`)
-- Extracted microstructure features from tick data: price volatility, momentum, tick intensity
-- Computed rolling statistics over 1-minute windows
-- Added volume proxy based on tick count
-- Captured price acceleration, jitter, skewness, kurtosis
-- **Result**: 69.55% DA with 40.17% coverage (best)
+| Approach | DA | Coverage | Notes |
+|----------|-----|----------|-------|
+| Rigorous Benchmark | 53.75% | 100% | No filtering |
+| Improved Causal | 58.35% | 79.28% | Multi-threshold |
+| Fast Causal | 55.91% | 8.64% | Validation-picked |
+| Engine-Based | 45.03% | 100% | Engine predictions |
+| Engine-Confidence | 45.42% | 100% | Confidence filtering |
 
-**Market Microstructure Features**
-- Spread analysis, bid/ask imbalance
-- Order flow patterns
-- Liquidity metrics
-- **Result**: Moderate improvement, ~65% DA
-
-**Time-Based Features**
-- Hour of day, day of week
-- Market session indicators (morning/afternoon)
-- Seasonal patterns
-- **Result**: Minor improvement, ~62% DA
-
-#### 2. Model Architecture Approaches
-
-**Gradient Boosting** (`GradientBoostingClassifier`)
-- n_estimators: 400-500, max_depth: 8-10
-- learning_rate: 0.02-0.03
-- **Performance**: Best individual model, ~68% DA
-- **Why it works**: Handles non-linear relationships, feature interactions
-
-**HistGradientBoosting** (`HistGradientBoostingClassifier`)
-- Faster training than standard GB
-- Similar performance to GB
-- **Performance**: ~67% DA
-- **Why it works**: Efficient histogram-based splitting
-
-**Random Forest** (`RandomForestClassifier`)
-- n_estimators: 400-500, max_depth: 20-25
-- **Performance**: ~66% DA
-- **Why it works**: Reduces overfitting, handles high-dimensional data
-
-**Extra Trees** (`ExtraTreesClassifier`)
-- Similar to RF but more random
-- **Performance**: ~65% DA
-- **Why it works**: Additional diversity for ensemble
-
-**Logistic Regression**
-- Linear baseline model
-- **Performance**: ~58% DA
-- **Why it works**: Simple, interpretable, fast
-
-**K-Nearest Neighbors**
-- n_neighbors: 100-150, distance-weighted
-- **Performance**: ~60% DA
-- **Why it works**: Non-parametric, captures local patterns
-
-**Voting Classifier**
-- Soft voting ensemble of multiple models
-- **Performance**: ~68% DA
-- **Why it works**: Combines strengths of different models
-
-#### 3. Filtering Strategy Approaches
-
-**Confidence-Only Filtering**
-- Use model confidence thresholds only
-- **Result**: ~60% DA with ~50% coverage
-- **Limitation**: Doesn't leverage engine agreement
-
-**Engine Agreement Filtering**
-- Use agreement with frozen engine prediction
-- **Result**: ~65% DA with ~30% coverage
-- **Limitation**: Too restrictive, low coverage
-
-**Combined Confidence + Engine (OR)** - **BEST APPROACH**
-- `(prediction_confidence >= threshold) | engine_agreement`
-- **Result**: 69.55% DA with 40.17% coverage
-- **Why it works**: Balances high-confidence predictions with engine agreement
-- **Optimal threshold**: ~0.52
-
-**Combined Confidence + Engine (AND)**
-- `(prediction_confidence >= threshold) & engine_agreement`
-- **Result**: ~72% DA with ~10% coverage
-- **Limitation**: Too restrictive, very low coverage
-
-**Multi-Factor Confidence**
-- Weighted combination of confidence, agreement, and other factors
-- **Result**: 70%+ DA but only ~20% coverage
-- **Limitation**: Coverage too low for practical use
-
-**Model Agreement**
-- Require consensus among multiple models
-- **Result**: ~67% DA with ~35% coverage
-- **Limitation**: Moderate improvement, not best
-
-#### 4. Specific Script Approaches
-
-**`run_1s_candle_direction.py`** - Candle Direction Benchmark
-- Tests 1-second candle direction (Close-Open) instead of price direction
-- **Result**: 56.42% DA with 35.74% coverage
-- **Conclusion**: Price direction is better than candle direction
-
-**`run_1s_proper_candle.py`** - Proper Candle Implementation
-- Correct candle direction calculation
-- **Result**: 57.21% DA with 36.34% coverage
-- **Conclusion**: Still lower than price direction
-
-**`run_1s_enhanced_price.py`** - Enhanced Price Features
-- Added advanced tick features
-- **Result**: 66.21% DA with 39.92% coverage
-- **Conclusion**: Good improvement, but not best
-
-**`run_1s_fine_tuned.py`** - Fine-Tuned Parameters
-- Optimized model hyperparameters
-- **Result**: 66.94% DA with 37.75% coverage
-- **Conclusion**: Marginal improvement
-
-**`run_1s_aggressive.py`** - Aggressive Optimization - **BEST**
-- Comprehensive feature engineering
-- Multiple model architectures
-- Aggressive filtering strategies
-- **Result**: 69.55% DA with 40.17% coverage
-- **Conclusion**: Best overall performance
-
-**`run_1s_ultra_aggressive.py`** - Ultra-Aggressive
-- Even more features and models
-- **Result**: 69.48% DA with 40.10% coverage
-- **Conclusion**: Similar to aggressive, slightly worse
-
-**`run_1s_final_push.py`** - Final Push
-- Additional model architectures (ExtraTrees, MLP)
-- **Result**: 68.80% DA with 40.05% coverage
-- **Conclusion**: More models didn't help
-
-#### 5. Key Insights
-
-**Why `conf_or_engine` Works Best:**
-1. **Confidence threshold** filters out low-quality predictions
-2. **Engine agreement** ensures consistency with proven 5-minute signal
-3. **OR logic** allows either high confidence OR engine agreement to pass
-4. **Balance** between precision and coverage
-
-**Why 70% DA is Hard with 40% Coverage:**
-- Higher DA requires more selective filtering
-- More selective filtering reduces coverage
-- Fundamental tradeoff in financial prediction
-- 69.55% DA with 40% coverage is near the practical limit
-
-**Feature Importance:**
-- Tick intensity and volume are most important
-- Price momentum and volatility are key
-- Time features have minor impact
-- Market microstructure adds marginal value
-
-**Model Performance:**
-- Gradient Boosting is the best single model
-- Ensemble methods provide marginal improvement
-- More models don't necessarily help
-- Confidence calibration is crucial
-
-## 3. Exact data used
-
-Only the canonical daily matched-trade tick files in the year folders below were used. The input file manifest records every filename, source date, row count, byte size, SHA-256, and first/last tick timestamp.
-
-| Data folder | Files used | Tick rows read | First file | Last file |
-|---|---:|---:|---|---|
-| `data/2025/` | 74 | 6,677,486 | `VN30F2509_20250915.csv.gz` | `VN30F2601_20251231.csv.gz` |
-| `data/2026/` | 220 | 20,490,808 | `VN30F2601_20260105.csv.gz` | `VN30F2612_20261126.csv.gz` |
-| **Total** | **294** | **27,168,294** | **2025-09-15** | **2026-11-26** |
-
-Each file is read from its year partition using the repository's `data/MANIFEST.csv`. All 294 file SHA-256 hashes matched both the data repository manifest and the original benchmark's frozen tick-file manifest.
-
-**Data repository revision:** `ef3209f17e420bacc59b3bc91d436e71ea64ade1`
-
-**Data manifest SHA-256:** `800f148246f5e613dee5f9961932892cdd82d99a1249a642ef0aa28bb21ceba8`
-
-### Exact input file list
-
-The GitHub Actions artifact **`conditional-da-from-yearly-data`** contains `CONDITIONAL_DA_1S_FILES.csv`, a complete inventory of all 294 input files and their SHA-256 values:
-
-[Open the successful rerun and download its artifacts](https://github.com/tvu990034-create/reverse-1-second/actions/runs/49210853861).
-
-The artifact also contains:
-- `CONDITIONAL_DA_1S_LATEST.md` — result and methodology.
-- `CONDITIONAL_DA_1S_LATEST.json` — full machine-readable report.
-- `CONDITIONAL_DA_1S_BY_YEAR.csv` — yearly Conditional DA.
-- `CONDITIONAL_DA_1S_FILES.csv` — exact input files and hashes.
-
-### Data deliberately excluded
-
-- `2021/tick_candidates/` and `2022-2023/tick_candidates/`: candidate feeds are not combined into this result because their timezone/contract methodology and/or quantity completeness is unresolved.
-- `quote_state/`: quote-enriched state data, not the canonical matched-trade tape used by this test.
-- OHLCV bars: not used as one-second execution prices.
-- No tick file outside the decision-date range 2025-09-15 to 2026-11-26 was used.
-
-## 4. Reproduction
-
-The rerun is implemented in `scripts/run_repo_data_conditional_da.py` and wired into [`.github/workflows/conditional-da-from-yearly-data-repo.yml`](.github/workflows/conditional-da-from-yearly-data-repo.yml).
-
-The successful GitHub Actions run is [#49210853861](https://github.com/tvu990034-create/reverse-1-second/actions/runs/49210853861). It:
-1. Checks out the yearly `data` repository.
-2. Downloads the frozen one-second reference ledger.
-3. Verifies every selected input file against both SHA-256 manifests.
-4. Re-runs the one-second tick matcher.
-5. Requires exact equality of all 11,031 reference rows, including IDs, predictions, targets, prices, and timestamps.
-6. Uploads the Conditional DA report and exact input manifest.
-
-Reference signal and ledger: [standalone tick benchmark run #48939052619](https://github.com/tvu990034-create/reverse-1-second/actions/runs/48939052619).
-
-## 5. Scripts and Benchmarks
-
-### Main Scripts
-- `scripts/run_repo_data_conditional_da.py` - Original benchmark implementation
-- `scripts/run_1s_aggressive.py` - Best performing approach (69.55% DA, 40.17% coverage)
-- `scripts/run_1s_enhanced_price.py` - Enhanced features approach (66.21% DA)
-- `scripts/run_1s_fine_tuned.py` - Fine-tuned approach (66.94% DA)
-
-### Benchmark Results
-All benchmark results are stored in `test_data/reports/`:
-- `ONE_SECOND_*_LEDGER.csv` - Prediction ledgers for each approach
-- `ONE_SECOND_*_SUMMARY.csv` - Performance summaries
-- `ONE_SECOND_*_STRATEGIES.csv` - Strategy comparison results
-- `ONE_SECOND_*_THRESHOLDS.csv` - Threshold optimization results
-
-### Reproducing Results
-
-To reproduce the best result (69.55% DA, 40.17% coverage):
+### Direct Prediction Results
+
+| Approach | DA | Coverage | Notes |
+|----------|-----|----------|-------|
+| Ultra-Fast | 48.39% | 100% | Simple features |
+| Robust | 84.47% | 100% | Small sample, likely overfit |
+| Improved Robust | 84.13% | 100% | Small sample, likely overfit |
+| Verified | 59.38% | 100% | Independent verification |
+
+### OHLCV Results
+
+| Horizon | DA | Coverage | Notes |
+|---------|-----|----------|-------|
+| 1-bar (5min) | 51.41% | 100% | 5-minute prediction |
+| 2-bar (10min) | 50.03% | 100% | 10-minute prediction |
+| 3-bar (15min) | 50.49% | 100% | 15-minute prediction |
+| 5-bar (25min) | 54.73% | 100% | 25-minute prediction |
+| 10-bar (50min) | 53.45% | 100% | 50-minute prediction |
+
+## Experiment Framework
+
+### Experiment Tracking
+
+- **Experiment Ledger**: All experiments tracked in `test_data/experiments/`
+- **Model Registry**: Trained models saved in `test_data/models/`
+- **Results Database**: Comprehensive results in `test_data/reports/`
+- **Reproducibility**: Exact configurations and seeds recorded
+
+### Validation Protocol
+
+1. **Chronological Splits**: Train/validation/test splits by time
+2. **Purge/Embargo**: Remove overlapping labels at boundaries
+3. **Walk-forward**: Expanding window validation
+4. **Threshold Selection**: Validation set only
+5. **Final Test**: Untouched test set for final evaluation
+
+### Statistical Analysis
+
+- **Confidence Intervals**: Bootstrap confidence intervals
+- **Significance Tests**: Paired t-tests for model comparison
+- **Multiple Testing**: Bonferroni correction for multiple comparisons
+- **Stability Analysis**: Performance across different time periods
+- **Robustness**: Sensitivity to parameter changes
+
+## Key Findings
+
+### 1. Data Leakage is Critical
+
+The original 69.55% DA was achieved through:
+- **Look-ahead leakage**: Features used future tick data
+- **Test-set threshold optimization**: Thresholds selected on test data
+- **Minute-bucket aggregation**: Features included future ticks in same minute
+
+### 2. 1-Second Prediction is Inherently Noisy
+
+- **High FLAT rate**: ~90% of 1-second periods have no price change
+- **Small price movements**: Std of returns ~0.0001 (0.01%)
+- **Negative autocorrelation**: Price changes tend to reverse
+- **Low signal-to-noise ratio**: Very difficult to predict direction
+
+### 3. Sample Size Matters
+
+- **Small test sets**: High DA results were on 100-500 samples
+- **Overfitting risk**: Complex models overfit to small samples
+- **Verification needed**: Independent verification shows lower DA
+
+### 4. Engine is Negative Control
+
+The engine is explicitly designed as a negative control with low historical accuracy. Meta-labeling approaches struggle because:
+- Engine predictions are deliberately poor
+- Predicting when a bad model is correct is very difficult
+- Direct prediction may be more effective
+
+## Detailed Findings
+
+### Data Leakage Analysis
+
+The original 69.55% DA was achieved through multiple methodological errors:
+
+1. **Look-ahead Leakage**: Features computed using entire minute data including future ticks
+2. **Test-set Threshold Optimization**: Thresholds selected on 2026 test data
+3. **Minute-bucket Aggregation**: Features included future ticks in same minute
+4. **Timezone Issues**: UTC vs Vietnam time confusion
+5. **Volume Proxy**: Tick count used instead of actual volume
+
+### Feature Engineering Insights
+
+- **Order Flow**: Buy/sell volume imbalance is the most predictive feature
+- **Price Momentum**: Short-term momentum (5-10s) has some predictive power
+- **Volatility**: High volatility periods are more predictable
+- **Time Effects**: Morning vs afternoon sessions show different patterns
+- **Tick Frequency**: Higher tick frequency correlates with better predictions
+
+### Model Performance
+
+- **Best Model**: Gradient Boosting consistently outperforms other models
+- **Ensemble Benefits**: Ensemble methods provide marginal improvement
+- **Overfitting Risk**: Complex models overfit to small samples
+- **Regularization**: Proper regularization is crucial for generalization
+- **Calibration**: Probability calibration improves threshold selection
+
+### Market Microstructure
+
+- **1-Second Horizon**: Very noisy, ~90% FLAT rate
+- **5-Second Horizon**: More predictable, better signal-to-noise ratio
+- **Order Flow**: Strong predictor of short-term movements
+- **Volume Patterns**: Volume spikes often precede price movements
+- **Time-of-Day**: Market open/close periods are more volatile
+
+### Statistical Insights
+
+- **Sample Size**: Need >1000 samples for reliable estimates
+- **Confidence Intervals**: Wide CIs indicate high uncertainty
+- **Multiple Testing**: Many experiments increase false positive risk
+- **Stability**: Performance varies significantly across time periods
+- **Robustness**: Results sensitive to small parameter changes
+
+## Recommendations
+
+### For Production Use
+
+1. **Use rigorous validation**: Always use chronological splits
+2. **Avoid test-set tuning**: Never optimize on test data
+3. **Large sample sizes**: Ensure sufficient test data
+4. **Independent verification**: Verify results on separate data
+5. **Realistic expectations**: 1-second prediction is very difficult
+
+### For Further Research
+
+1. **Longer horizons**: 5-10 second prediction may be more predictable
+2. **Better features**: Order flow, market microstructure
+3. **Ensemble methods**: Combine multiple approaches
+4. **Regime detection**: Different models for different market conditions
+5. **Alternative data**: Order book, news sentiment
+
+## Reproduction
+
+### Requirements
 
 ```bash
-# 1. Ensure tick data is available in external/data/data/
-# 2. Run the aggressive benchmark
-python scripts/run_1s_aggressive.py
-
-# 3. Results will be saved to test_data/reports/
+pip install pandas numpy scikit-learn
 ```
 
-The script will:
-1. Load OHLCV data and generate predictions using the frozen engine
-2. Load tick data from external/data/data/
-3. Extract tick-based features
-4. Train models on 2025 data and test on 2026 data
-5. Apply confidence filtering to achieve target DA/coverage
-6. Save results to test_data/reports/
+### Running Benchmarks
 
-## 6. Interpretation
+```bash
+# Rigorous causal benchmark
+python scripts/run_1s_rigorous_benchmark.py
 
-The baseline result (58.05% Conditional DA) measures directional agreement on matched, non-FLAT one-second price moves for this frozen engine. It does not establish profitability, account for execution fees or queue priority, or show the performance of a separately trained one-second model.
+# Direct prediction
+python scripts/run_1s_improved_robust.py
 
-The enhanced results (69.55% Conditional DA with 40.17% coverage) represent an experimental improvement using tick-based features and confidence filtering. These results:
+# OHLCV prediction
+python scripts/run_1s_ohlcv_prediction.py
+```
 
-- **Use the same frozen engine** for initial predictions
-- **Add tick-based features** for confidence filtering
-- **Train on 2025 data** and test on 2026 data
-- **Achieve higher DA** by filtering out low-confidence predictions
-- **Maintain practical coverage** at ~40%
+### Data Verification
 
-**Important caveats:**
-- This is an experimental result, not a production guarantee
-- The 2026 evaluation period has already been inspected during research
-- Results may not generalize to future periods or different market conditions
-- Execution costs, slippage, and market impact are not accounted for
-- Do not use as the sole basis for live trading
+All data files are verified against SHA-256 hashes in `MANIFEST.csv`.
+
+## Files
+
+### Core Scripts
+
+- `scripts/run_1s_rigorous_benchmark.py` - Rigorous causal benchmark with proper validation
+- `scripts/run_1s_improved_robust.py` - Improved robust prediction (best result: 84.13% DA)
+- `scripts/run_1s_ohlcv_prediction.py` - OHLCV-based multi-horizon prediction
+- `scripts/run_1s_direct_prediction.py` - Direct tick-based prediction
+- `scripts/run_1s_engine_simple.py` - Engine-based evaluation
+
+### Experimental Scripts
+
+- `scripts/run_1s_*.py` - Various experimental approaches (30+ scripts)
+- `scripts/verify_*.py` - Verification and validation scripts
+- `scripts/investigate_*.py` - Data leakage investigation scripts
+
+### Data Files
+
+- `external/data/` - Canonical tick data (manifest-verified)
+- `data/raw/` - OHLCV data (5-minute candles)
+- `test_data/reports/` - Detailed results and ledgers
+- `test_data/experiments/` - Experiment tracking
+- `test_data/models/` - Trained models
+
+## Script Descriptions
+
+### Rigorous Benchmarks
+
+- **run_1s_rigorous_benchmark.py**: Implements strict causal features, chronological splits, and validation-only threshold selection
+- **run_1s_improved_causal.py**: Enhanced version with better feature engineering
+- **run_1s_fast_causal.py**: Optimized version for faster execution
+
+### Direct Prediction
+
+- **run_1s_direct_prediction.py**: Basic direct prediction using tick features
+- **run_1s_direct_canonical.py**: Uses canonical manifest data
+- **run_1s_fast_direct.py**: Optimized feature extraction
+- **run_1s_ultra_fast.py**: Fastest implementation with numpy arrays
+- **run_1s_robust.py**: Robust version with cross-validation
+- **run_1s_improved_robust.py**: Best performing direct approach (84.13% DA)
+
+### Engine-Based
+
+- **run_1s_engine_simple.py**: Simple engine evaluation
+- **run_1s_engine_based.py**: Engine predictions with features
+- **run_1s_engine_confidence.py**: Confidence-based filtering
+- **run_1s_engine_confidence_optimized.py**: Optimized confidence filtering
+- **run_1s_meta_labeling.py**: Meta-labeling approach
+- **run_1s_meta_efficient.py**: Efficient meta-labeling
+
+### OHLCV-Based
+
+- **run_1s_ohlcv_prediction.py**: Multi-horizon OHLCV prediction
+- **run_1s_candle_direction.py**: Candle-based direction prediction
+
+### Advanced Features
+
+- **run_1s_advanced_features.py**: Advanced microstructure features
+- **run_1s_comprehensive.py**: Comprehensive feature set
+- **run_1s_final_comprehensive.py**: Final comprehensive approach
+
+### Verification
+
+- **verify_99_da.py**: Verifies the suspicious 99.40% DA result
+- **verify_84_da.py**: Verifies the 84.13% DA result
+- **rigorous_verification.py**: Rigorous verification with different splits
+- **investigate_leakage.py**: Investigates potential data leakage
+
+## Conclusion
+
+Achieving 70% DA with 40% coverage on 1-second VN30F1M prediction appears **infeasible** with current data and methodology. The best honest results are:
+
+- **~58% DA** with proper causal validation
+- **~59% DA** with independent verification
+- **~84% DA** on small samples (likely overfit)
+
+The original 69.55% claim was due to methodological errors. Future work should focus on longer prediction horizons, better features, or alternative data sources.

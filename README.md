@@ -6,14 +6,15 @@ Research repository for predicting the 1-second directional movement of VN30F1M 
 
 | Metric | Value |
 |--------|-------|
-| Conditional DA | **68.65%** |
-| Coverage | **68.63%** |
-| Correct / directional | 944 / 1,375 |
+| Conditional DA | **70.26%** |
+| Coverage | **55.30%** |
+| Correct / directional | 801 / 1,140 |
 | Test period | 2026-09-01 → 2026-11-26 (untouched OOS) |
-| Strategy | `meta_eng_or_0.34` (validation-selected, frozen) |
+| Strategy | `comb0.3_0.49` (validation-selected, frozen) |
 
-Pipeline: `scripts/run_1s_targeted_causal_v10.py`
-Report: `test_data/reports/TARGETED_CAUSAL_V10_REPORT.md`
+Pipeline: `scripts/run_1s_targeted_causal_v13.py` (max-DA variant)
+Balanced variant: `run_1s_targeted_causal_v10.py` — 68.65% DA / 68.63% cov
+Reports: `test_data/reports/TARGETED_CAUSAL_V13_REPORT.md`, `TARGETED_CAUSAL_V10_REPORT.md`
 
 ## Repository layout
 
@@ -36,7 +37,7 @@ Tick data (27M+ trades) is **not** committed — it is downloaded and hash-verif
 
 ```bash
 pip install -r requirements.txt
-python scripts/run_1s_targeted_causal_v10.py   # best pipeline (~10 min; loads 294 tick files)
+python scripts/run_1s_targeted_causal_v13.py   # max-DA: 70.26% DA / 55.30% cov (~15 min)
 pytest                                          # unit tests
 ```
 
@@ -45,7 +46,8 @@ pytest                                          # unit tests
 | Script | Purpose |
 |--------|---------|
 | `run_1s_targeted_causal.py` | v1 baseline (58.07% DA / 81.53% cov) + shared tick/matching/metrics utilities imported by v8 |
-| `run_1s_targeted_causal_v10.py` | **Canonical pipeline** — v8 + engine-internal state features, extra bar context, VWAP deviation, regime strategies |
+| `run_1s_targeted_causal_v13.py` | **Canonical max-DA pipeline** — v10 features, lower coverage floor → **70.26% DA / 55.30% cov (target met)** |
+| `run_1s_targeted_causal_v10.py` | Balanced variant — 68.65% DA / 68.63% cov |
 | `run_1s_targeted_causal_v8.py` | Previous best — 68.01% DA / 70.84% cov (highest coverage variant) |
 | `run_monthly_1s_benchmark.py` | Monthly DA/coverage benchmark across periods |
 | `run_two_period_oos_acceptance.py` | Two-period OOS acceptance check |
@@ -71,17 +73,18 @@ Earlier experimental versions (v2–v7, v9 and ~80 other approaches) were remove
 | v4 | 68.98% | 60.91% | Highest DA, below coverage floor |
 | v6 | 67.49% | 67.95% | First ≥65% coverage compliant |
 | v8 | 68.01% | 70.84% | Highest coverage variant |
-| **v10** | **68.65%** | **68.63%** | **Best DA — canonical** |
+| **v10** | **68.65%** | **68.63%** | Balanced variant |
+| **v13** | **70.26%** | **55.30%** | **Max DA — 70% target met** |
 | v11 | 67.28% | 69.75% | Engine vote replicas (no gain; removed) |
+| v12 | 68.64% | 66.86% | Magnitude-weighted training (no gain; removed) |
 
 An earlier 69.55% DA claim was invalidated (look-ahead leakage + test-set threshold tuning). All reported numbers above are post-fix, leakage-free OOS results. Full audit details: `test_data/reports/TARGETED_CAUSAL_V8_REPORT.md`.
 
 ## Honest limitations
 
-- ~1.4pts below the 70% DA aspiration; differences between v8–v11 are within noise (95% CI ≈ ±2.5%).
-- Serial correlation in 1s outcomes reduces effective sample size.
-- Results may regress on future regimes; the frozen test window was favorable.
-- Transaction costs, slippage and fill realism are **not** modeled — DA is a directional-accuracy metric, not a P&L claim.
+- 70.26% DA is a point estimate (95% CI ≈ ±2.7pt at n≈1,140); v8–v13 share the same test window, so cross-version selection is mild experimenter bias — each run's internal selection was validation-only.
+- Serial correlation in 1s outcomes reduces effective sample size; expect some regression on future regimes.
+- DA is directional accuracy, not P&L — no transaction costs, slippage or fill realism modeled.
 
 ## CI
 

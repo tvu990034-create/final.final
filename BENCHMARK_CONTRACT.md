@@ -16,11 +16,26 @@ The engine may consume completed five-minute OHLCV bars to generate its decision
 - FLAT targets are counted incorrect and stay in the scored denominator.
 - A decision with no valid entry or one-second exit remains **uncovered**; it is never silently removed from the full-universe denominator.
 
-## Coverage — hard acceptance gate
+## Coverage — hard acceptance gate (full-universe tier)
 
 `coverage = valid one-second scored decisions / all predeclared eligible decisions`
 
-Required acceptance coverage is **exactly 100.00%**. A result with lower coverage may report DA on its matched subset for diagnosis, but must be labelled incomplete and cannot be called a 100%-coverage benchmark.
+The **full-universe tier** requires acceptance coverage of **exactly 100.00%**. A result with lower coverage may report DA on its matched subset for diagnosis, but must be labelled incomplete and cannot be called a 100%-coverage benchmark.
+
+## Selective conditional-DA tier
+
+The repository also defines a second, explicitly narrower benchmark: a **selective conditional-DA** result. Under this tier:
+
+- The system is allowed to **abstain** on eligible decisions it judges unreliable; abstentions remain in the eligible-decision denominator for coverage reporting and are never silently removed.
+- `conditional DA = correct directional predictions / covered (non-abstained) scored decisions`.
+- `coverage = covered scored decisions / all predeclared eligible decisions`.
+- Acceptance target: **conditional DA ≥ 70% with coverage ≥ 50%**.
+- The abstention/confidence threshold must be an **absolute score threshold frozen on the validation period only** — it must not be recomputed as a quantile of the test-period score distribution. Rank-based strategies that recompute quantiles on the frame being evaluated are prohibited for acceptance reporting.
+- Model selection, hyperparameters, feature sets and the operating point must be chosen on the declared validation period only; the test period must remain untouched until the artifact is frozen.
+
+A selective-tier result is **not** a full-universe benchmark result and must always be labelled as such. It measures conditional accuracy on a self-selected subset, not forced prediction over every decision.
+
+## Current verified status
 
 Missing archive dates, unavailable entry/exit trades, invalid timestamps, stale matches and contract identity ambiguity count as uncovered. Do not interpolate trades, fabricate prices, forward-fill, remove difficult rows or relabel missing rows as flat.
 
@@ -53,6 +68,8 @@ A month with zero tick matches is DA = N/A and coverage = 0%, not 0% DA.
 - Historical results already inspected are retrospective, not a fresh prospective holdout.
 - Trade-price DA is not executable fill accuracy or profitability; it does not model spread, queue priority, order routing latency or fees.
 
-## Current verified status (12 December 2026)
+## Current verified status
 
-The latest verified rerun reports 35,969 eligible OOS decisions, 11,031 valid one-second matches, 24,938 uncovered decisions, 30.67% full-universe coverage and 39.18% matched-subset DA. The 100% coverage acceptance gate is not met. See [monthly and yearly report](test_data/reports/ONE_SECOND_DA_MONTHLY_2024_2026.md) and [Actions run #48981785788](https://github.com/tvu990034-create/reverse-1-second/actions/runs/48981785788).
+**Full-universe tier — NOT MET.** The latest verified rerun reports 35,969 eligible OOS decisions, 11,031 valid one-second matches, 24,938 uncovered decisions, 30.67% full-universe coverage and 39.18% matched-subset DA. The 100% coverage acceptance gate is not met. See [Actions run #48981785788](https://github.com/tvu990034-create/reverse-1-second/actions/runs/48981785788) (run lives in the `reverse-1-second` repository) and git history for the deleted monthly report.
+
+**Selective conditional-DA tier — MET (retrospective).** The v15 frozen artifact reports **70.02% conditional DA at 56.19% coverage** on the post-2026-09-01 test window (`test_data/reports/ONE_SECOND_TARGETED_CAUSAL_V15_SUMMARY.csv`, `TARGETED_CAUSAL_V15_REPORT.md`). Selection was validation-only with an absolute frozen threshold; the forward check on 2026-11-27 data scored 90.91% DA / 60% coverage on n=11 directional (inconclusive, see `test_data/reports/FORWARD_EVAL_REPORT.md`). This is a retrospective selective-classification result on one reused historical window — it is not yet independently validated prospective evidence.

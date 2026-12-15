@@ -4,7 +4,7 @@
   "source_commit": "71861378f92f92f795edc83e742d42eeed96770c",
   "source_git_blob_sha": "cdb1e0e3bb74683ec2df2f64b5f2fa65116dcbce",
   "local_path": "data/raw/VN30F1M_5m.csv",
-  "row_count_including_header": 48666,
+  "row_count_including_header": 48665,
   "data_start": "2023-01-03 02:00:00",
   "data_end": "2026-11-26 07:45:00",
   "copied_for": "reproducible expanding-window temporal-generalization evaluation",

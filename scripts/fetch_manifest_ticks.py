@@ -1,8 +1,8 @@
-"""Fetch canonical tick files listed in external/data/data/MANIFEST.csv.
+"""Fetch canonical tick files listed in data/manifests/TICK_MANIFEST.csv.
 
-Downloads each file from its source_url into external/data/data/<year>/
-and verifies the sha256 checksum. This reproduces the exact dataset the
-benchmark pipelines consume (see docs/REPRODUCIBILITY.md section 3.2).
+The manifest is tracked in Git (a copy of external/data/data/MANIFEST.csv)
+so a clean clone can reproduce the dataset. Downloads each file from its
+source_url into external/data/data/<year>/ and verifies sha256.
 
 Usage:
     python scripts/fetch_manifest_ticks.py [--manifest PATH] [--workers N]
@@ -19,7 +19,7 @@ from pathlib import Path
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_MANIFEST = ROOT / "external" / "data" / "data" / "MANIFEST.csv"
+DEFAULT_MANIFEST = ROOT / "data" / "manifests" / "TICK_MANIFEST.csv"
 DEFAULT_DEST = ROOT / "external" / "data" / "data"
 
 

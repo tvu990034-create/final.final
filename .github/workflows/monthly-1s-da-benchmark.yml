@@ -1,6 +1,9 @@
 name: monthly-1s-da-benchmark
 
 on:
+  schedule:
+    # Monthly, 01:00 UTC on the 1st
+    - cron: "0 1 1 * *"
   pull_request:
     paths:
       - "scripts/run_monthly_1s_benchmark.py"
@@ -9,6 +12,7 @@ on:
       - "src/reverse/worst_predictor/**"
       - "src/reverse/data/**"
       - "data/raw/VN30F1M_5m.csv"
+      - "data/manifests/TICK_MANIFEST.csv"
       - "test_data/**"
   workflow_dispatch:
 
@@ -36,14 +40,19 @@ jobs:
           PYTHONPATH: .:src
       - name: Download pinned DNSE and Group7 datasets
         run: python scripts/download_test_data.py
+      # The reference ledger artifact lives in the reverse-1-second
+      # repository (run 48939052619), NOT in this repository. Cross-repo
+      # artifact download requires a PAT with actions:read on that repo;
+      # store it as the ARTIFACT_READ_TOKEN secret. Falls back to the
+      # default token, which only works if the artifact is mirrored here.
       - name: Download previous verified tick ledger for exact reproduction check
         uses: actions/download-artifact@v4
         with:
           name: tick-horizon-comparison
           path: test_data/reference
-          repository: ${{ github.repository }}
+          repository: tvu990034-create/reverse-1-second
           run-id: 48939052619
-          github-token: ${{ github.token }}
+          github-token: ${{ secrets.ARTIFACT_READ_TOKEN || github.token }}
       - name: Run monthly and yearly 1-second DA
         run: |
           PYTHONPATH=.:src python scripts/run_monthly_1s_benchmark.py \

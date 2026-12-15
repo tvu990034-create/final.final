@@ -57,11 +57,11 @@ pytest                                          # unit tests
 | `run_1s_targeted_causal_v10.py` | Balanced variant → 68.65% / 68.63% |
 | `run_1s_targeted_causal_v14.py` | Meta-ensemble, loose DA floor → 69.15% / 60.54% |
 | `run_1s_frozen_forward.py` | **Frozen forward eval** — v15 artifact + absolute val threshold on unseen data |
-| `fetch_manifest_ticks.py` | Download + sha256-verify all MANIFEST.csv tick files |
+| `fetch_manifest_ticks.py` | Download + sha256-verify tick files from tracked `data/manifests/TICK_MANIFEST.csv` into `external/data/data/` (canonical pipeline input) |
 | `run_1s_targeted_causal_v8.py` | Previous best — 68.01% DA / 70.84% cov (highest coverage variant) |
 | `run_monthly_1s_benchmark.py` | Monthly DA/coverage benchmark across periods |
 | `run_two_period_oos_acceptance.py` | Two-period OOS acceptance check |
-| `download_test_data.py` / `audit_test_data.py` / `audit_group7_candidate.py` | Tick-data acquisition and audit |
+| `download_test_data.py` / `audit_test_data.py` / `audit_group7_candidate.py` | Raw tick acquisition into `test_data/raw/` for the monthly benchmark + audit (separate from the canonical `external/data/data/` layout) |
 | `investigate_leakage.py` / `rigorous_verification.py` | Leakage and result-verification audits |
 
 Earlier experimental versions (v2–v7, v9 and ~80 other approaches) were removed from the tree; they remain in git history if needed.

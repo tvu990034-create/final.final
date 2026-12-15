@@ -52,7 +52,7 @@ bit-identical metrics).
 Unit tests (no market data needed):
 
 ```bash
-pytest            # 125 tests, ~2 min
+pytest            # full pytest suite
 ```
 
 ---
@@ -77,11 +77,11 @@ Two data sources, both **real market data, no synthetic observations**:
 - Columns: `DateTime, Volume, Price, MarketOrderType` (M/B aggressor
   side; mapped empirically: M→+1, B/S→−1, else 0).
 - Source: HuggingFace `smtrading/VN30F1M_CSV` (Apache-2.0), pinned per
-  file in `external/data/data/MANIFEST.csv` with `source_url` and
+  file in `data/manifests/TICK_MANIFEST.csv` (tracked copy of the tick inventory) with `source_url` and
   `sha256`.
 
 **Acquire:** `python scripts/fetch_manifest_ticks.py` downloads every row
-of `MANIFEST.csv` from its `source_url` into `external/data/data/<year>/`
+of the tracked `data/manifests/TICK_MANIFEST.csv` from its `source_url` into `external/data/data/<year>/`
 and verifies `sha256` (8 workers, resumable via cache). Canonical
 DNSE files start 2025-09-15; `*/tick_candidates/*` (Group7 2021–2023)
 exists in the archive but is **excluded** by `discover_tick_files`
@@ -196,7 +196,7 @@ python -m venv .venv && .venv\Scripts\activate   # or source .venv/bin/activate
 pip install -r requirements.txt
 
 # 1) OHLCV is committed — nothing to do.
-# 2) Tick data: download all files in external/data/data/MANIFEST.csv
+# 2) Tick data: download all files listed in data/manifests/TICK_MANIFEST.csv
 #    (source_url column) into external/data/data/<year>/ and verify sha256.
 
 # 3) Run the benchmark (~15 min; loads 27M ticks)
@@ -334,7 +334,7 @@ scripts/run_1s_targeted_causal_v13.py    v13 max-DA   (70.26/55.30)
 scripts/run_1s_targeted_causal_v14.py    v14 meta-ens (69.15/60.54)
 scripts/run_1s_targeted_causal_v15.py    v15 canonical(70.02/56.19)
 src/reverse/                             engine, loaders, metrics, OOS checks
-tests/                                   125 pytest cases
-external/data/data/MANIFEST.csv          tick file inventory + sha256
+tests/                                   pytest suite (no market data needed)
+data/manifests/TICK_MANIFEST.csv      tick file inventory + sha256 (tracked)
 test_data/reports/                       ledgers, summaries, reports
 ```

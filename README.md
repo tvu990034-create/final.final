@@ -6,14 +6,14 @@ Research repository for predicting the 1-second directional movement of VN30F1M 
 
 | Metric | Value |
 |--------|-------|
-| Conditional DA | **68.01%** |
-| Coverage | **70.84%** |
-| Correct / directional | 963 / 1,416 |
+| Conditional DA | **68.65%** |
+| Coverage | **68.63%** |
+| Correct / directional | 944 / 1,375 |
 | Test period | 2026-09-01 → 2026-11-26 (untouched OOS) |
 | Strategy | `meta_eng_or_0.34` (validation-selected, frozen) |
 
-Pipeline: `scripts/run_1s_targeted_causal_v8.py`
-Report: `test_data/reports/TARGETED_CAUSAL_V8_REPORT.md`
+Pipeline: `scripts/run_1s_targeted_causal_v10.py`
+Report: `test_data/reports/TARGETED_CAUSAL_V10_REPORT.md`
 
 ## Repository layout
 
@@ -36,7 +36,7 @@ Tick data (27M+ trades) is **not** committed — it is downloaded and hash-verif
 
 ```bash
 pip install -r requirements.txt
-python scripts/run_1s_targeted_causal_v8.py   # best pipeline (~hours; loads 294 tick files)
+python scripts/run_1s_targeted_causal_v10.py   # best pipeline (~10 min; loads 294 tick files)
 pytest                                          # unit tests
 ```
 
@@ -45,7 +45,8 @@ pytest                                          # unit tests
 | Script | Purpose |
 |--------|---------|
 | `run_1s_targeted_causal.py` | v1 baseline (58.07% DA / 81.53% cov) + shared tick/matching/metrics utilities imported by v8 |
-| `run_1s_targeted_causal_v8.py` | **Canonical pipeline** — binary UP/DOWN ensemble + stacked meta-model, walk-forward split, train+val refit |
+| `run_1s_targeted_causal_v10.py` | **Canonical pipeline** — v8 + engine-internal state features, extra bar context, VWAP deviation, regime strategies |
+| `run_1s_targeted_causal_v8.py` | Previous best — 68.01% DA / 70.84% cov (highest coverage variant) |
 | `run_monthly_1s_benchmark.py` | Monthly DA/coverage benchmark across periods |
 | `run_two_period_oos_acceptance.py` | Two-period OOS acceptance check |
 | `download_test_data.py` / `audit_test_data.py` / `audit_group7_candidate.py` | Tick-data acquisition and audit |
@@ -69,14 +70,15 @@ Earlier experimental versions (v2–v7, v9 and ~80 other approaches) were remove
 | v1 targeted causal | 58.07% | 81.53% | Engine meta-labeling baseline |
 | v4 | 68.98% | 60.91% | Highest DA, below coverage floor |
 | v6 | 67.49% | 67.95% | First ≥65% coverage compliant |
-| **v8** | **68.01%** | **70.84%** | **Best — canonical** |
-| v9 | 67.67% | 68.56% | No gain over v8 |
+| v8 | 68.01% | 70.84% | Highest coverage variant |
+| **v10** | **68.65%** | **68.63%** | **Best DA — canonical** |
+| v11 | 67.28% | 69.75% | Engine vote replicas (no gain; removed) |
 
 An earlier 69.55% DA claim was invalidated (look-ahead leakage + test-set threshold tuning). All reported numbers above are post-fix, leakage-free OOS results. Full audit details: `test_data/reports/TARGETED_CAUSAL_V8_REPORT.md`.
 
 ## Honest limitations
 
-- ~2pts below the 70% DA aspiration; differences between v6–v9 are within noise (95% CI ≈ ±2.5%).
+- ~1.4pts below the 70% DA aspiration; differences between v8–v11 are within noise (95% CI ≈ ±2.5%).
 - Serial correlation in 1s outcomes reduces effective sample size.
 - Results may regress on future regimes; the frozen test window was favorable.
 - Transaction costs, slippage and fill realism are **not** modeled — DA is a directional-accuracy metric, not a P&L claim.

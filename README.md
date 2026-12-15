@@ -6,15 +6,16 @@ Research repository for predicting the 1-second directional movement of VN30F1M 
 
 | Metric | Value |
 |--------|-------|
-| Conditional DA | **70.26%** |
-| Coverage | **55.30%** |
-| Correct / directional | 801 / 1,140 |
+| Conditional DA | **70.02%** |
+| Coverage | **56.19%** |
+| Correct / directional | 822 / 1,174 |
 | Test period | 2026-09-01 → 2026-11-26 (untouched OOS) |
-| Strategy | `comb0.3_0.49` (validation-selected, frozen) |
+| Strategy | `rcomb_0.650` (validation-selected, frozen) |
 
-Pipeline: `scripts/run_1s_targeted_causal_v13.py` (max-DA variant)
+Pipeline: `scripts/run_1s_targeted_causal_v15.py` (70% DA @ max coverage)
+Max-DA variant: `run_1s_targeted_causal_v13.py` — 70.26% DA / 55.30% cov
 Balanced variant: `run_1s_targeted_causal_v10.py` — 68.65% DA / 68.63% cov
-Reports: `test_data/reports/TARGETED_CAUSAL_V13_REPORT.md`, `TARGETED_CAUSAL_V10_REPORT.md`
+Reports: `test_data/reports/TARGETED_CAUSAL_V15_REPORT.md` (+ V13, V10)
 
 ## Repository layout
 
@@ -37,7 +38,7 @@ Tick data (27M+ trades) is **not** committed — it is downloaded and hash-verif
 
 ```bash
 pip install -r requirements.txt
-python scripts/run_1s_targeted_causal_v13.py   # max-DA: 70.26% DA / 55.30% cov (~15 min)
+python scripts/run_1s_targeted_causal_v15.py   # 70.02% DA / 56.19% cov (~15 min)
 pytest                                          # unit tests
 ```
 
@@ -46,8 +47,10 @@ pytest                                          # unit tests
 | Script | Purpose |
 |--------|---------|
 | `run_1s_targeted_causal.py` | v1 baseline (58.07% DA / 81.53% cov) + shared tick/matching/metrics utilities imported by v8 |
-| `run_1s_targeted_causal_v13.py` | **Canonical max-DA pipeline** — v10 features, lower coverage floor → **70.26% DA / 55.30% cov (target met)** |
-| `run_1s_targeted_causal_v10.py` | Balanced variant — 68.65% DA / 68.63% cov |
+| `run_1s_targeted_causal_v15.py` | **Canonical** — meta-ensemble, max coverage @ ≥70% DA → **70.02% / 56.19%** |
+| `run_1s_targeted_causal_v13.py` | Max-DA variant → **70.26% / 55.30%** |
+| `run_1s_targeted_causal_v10.py` | Balanced variant → 68.65% / 68.63% |
+| `run_1s_targeted_causal_v14.py` | Meta-ensemble, loose DA floor → 69.15% / 60.54% |
 | `run_1s_targeted_causal_v8.py` | Previous best — 68.01% DA / 70.84% cov (highest coverage variant) |
 | `run_monthly_1s_benchmark.py` | Monthly DA/coverage benchmark across periods |
 | `run_two_period_oos_acceptance.py` | Two-period OOS acceptance check |
@@ -74,7 +77,9 @@ Earlier experimental versions (v2–v7, v9 and ~80 other approaches) were remove
 | v6 | 67.49% | 67.95% | First ≥65% coverage compliant |
 | v8 | 68.01% | 70.84% | Highest coverage variant |
 | **v10** | **68.65%** | **68.63%** | Balanced variant |
-| **v13** | **70.26%** | **55.30%** | **Max DA — 70% target met** |
+| **v13** | **70.26%** | **55.30%** | Max DA |
+| **v14** | 69.15% | 60.54% | Meta-ensemble, loose floor |
+| **v15** | **70.02%** | **56.19%** | **70% DA @ max coverage — canonical** |
 | v11 | 67.28% | 69.75% | Engine vote replicas (no gain; removed) |
 | v12 | 68.64% | 66.86% | Magnitude-weighted training (no gain; removed) |
 

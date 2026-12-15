@@ -78,7 +78,13 @@ This repository contains research on predicting 1-second directional movements o
 |----------|-----|----------|-------|
 | Optimized Causal | 56.67% | 8.50% | Enhanced features |
 | Enhanced Causal | 56.67% | 8.50% | Better models |
-| Targeted Causal | 58.07% | 81.53% | **Best balance** (DA + coverage) |
+| Targeted Causal | 58.07% | 81.53% | Engine meta-labeling |
+| Targeted v2 | 56.20% | 64.49% | Binary direction models |
+| Targeted v3 | 64.48% | 55.34% | Walk-forward split |
+| Targeted v4 | 68.98% | 60.91% | Order-flow + bar + stacked meta |
+| Targeted v5 | 66.55% | 69.31% | Finer windows + embargo |
+| **Targeted v6** | **67.49%** | **67.95%** | **Best @ ≥65% coverage** |
+| Targeted v7 | 67.29% | 69.10% | Full prob stack + seeds |
 | Ultimate Causal | - | - | Terminated before completion |
 
 ### Direct Prediction Results
@@ -228,7 +234,13 @@ pip install pandas numpy scikit-learn
 ### Running Benchmarks
 
 ```bash
-# Best rigorous causal benchmark (58.07% DA / 81.53% coverage)
+# Best coverage-compliant result (67.49% DA / 67.95% coverage)
+python scripts/run_1s_targeted_causal_v6.py
+
+# Highest DA variant (68.98% DA / 60.91% coverage)
+python scripts/run_1s_targeted_causal_v4.py
+
+# Engine meta-labeling approach (58.07% DA / 81.53% coverage)
 python scripts/run_1s_targeted_causal.py
 
 # Rigorous causal benchmark
@@ -283,7 +295,9 @@ All data files are verified against SHA-256 hashes in `MANIFEST.csv`.
 - **run_1s_optimized_causal_v2.py**: Optimized version with better coverage
 - **run_1s_enhanced_causal.py**: Enhanced version with better models
 - **run_1s_enhanced_causal_v2.py**: Enhanced version with larger sample size
-- **run_1s_targeted_causal.py**: **Best rigorous result: 58.07% DA / 81.53% coverage**
+- **run_1s_targeted_causal.py**: Engine meta-labeling (58.07% DA / 81.53% coverage)
+- **run_1s_targeted_causal_v6.py**: **Best coverage-compliant: 67.49% DA / 67.95% coverage**
+- **run_1s_targeted_causal_v2..v7.py**: Iterative walk-forward improvements (v4: 68.98% DA @ 60.91% cov)
 - **run_1s_ultimate_causal.py**: Enhanced optimization (terminated before completion)
 - **run_1s_fast_optimized_causal.py**: Faster optimized causal variant
 - **run_1s_hybrid_prediction.py**: Hybrid OHLCV + tick feature approach
@@ -327,11 +341,12 @@ All data files are verified against SHA-256 hashes in `MANIFEST.csv`.
 
 ## Conclusion
 
-After extensive experimentation with rigorous methodology, achieving 70% DA with 50% coverage on 1-second VN30F1M prediction remains **challenging**. The best honest results are:
+After extensive experimentation with rigorous methodology, achieving 70% DA with ≥65% coverage on 1-second VN30F1M prediction was **not reached**. The best honest results are:
 
-- **~58% DA** with proper causal validation and good coverage (81.53%)
-- **~59% DA** with independent verification
-- **~84% DA** on small samples (likely overfit)
+- **67.49% DA / 67.95% coverage** — Targeted Causal v6 (walk-forward, binary UP/DOWN ensemble + stacked meta-confidence, order-flow side features, 10s embargo) — best satisfying ≥65% coverage
+- **68.98% DA / 60.91% coverage** — Targeted Causal v4 (highest DA, below 65% coverage floor)
+- **58.07% DA / 81.53% coverage** — Targeted Causal v1 (engine meta-labeling)
+- **~84% DA** on small samples (likely overfit, not coverage-compliant)
 
 The original 69.55% claim was due to methodological errors. The improved causal approach with confidence filtering shows promise but still falls short of the 70% DA target. Future work should focus on:
 

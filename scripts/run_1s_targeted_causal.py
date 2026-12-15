@@ -90,6 +90,7 @@ def read_tick_files(paths):
             tc = next((lookup[k] for k in ("datetime", "timestamp", "date_time", "time") if k in lookup), None)
             pc = next((lookup[k] for k in ("price", "last", "trade_price") if k in lookup), None)
             vc = next((lookup[k] for k in ("volume", "vol", "qty", "quantity") if k in lookup), None)
+            oc = next((lookup[k] for k in ("marketordertype", "order_type", "ordertype", "side", "aggressor") if k in lookup), None)
             
             if tc is None or pc is None:
                 continue
@@ -97,6 +98,8 @@ def read_tick_files(paths):
             usecols = [tc, pc]
             if vc:
                 usecols.append(vc)
+            if oc:
+                usecols.append(oc)
             
             raw = pd.read_csv(path, usecols=usecols)
             parsed = pd.to_datetime(raw[tc], errors="coerce")
@@ -128,6 +131,15 @@ def read_tick_files(paths):
                 volumes = pd.to_numeric(raw[vc], errors="coerce").to_numpy(float)
                 volumes = np.where(np.isfinite(volumes) & (volumes > 0), volumes, 1.0)
                 data["volume"] = volumes
+            if oc and oc in raw.columns:
+                ot = raw[oc].astype(str).str.strip().str.upper()
+                # Empirical mapping on this dataset: 'M' rows coincide with up-ticks,
+                # 'B' rows with down-ticks; 'S' treated as sell-initiated (-1).
+                data["side"] = np.select(
+                    [ot == "M", ot == "B", ot == "S"],
+                    [1.0, -1.0, -1.0],
+                    default=0.0,
+                )
             
             frames.append(pd.DataFrame(data))
             manifest.append({

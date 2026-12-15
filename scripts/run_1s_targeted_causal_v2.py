@@ -1,0 +1,498 @@
+"""
+Targeted Causal v2 — 1-Second Directional Prediction.
+
+Improvements over run_1s_targeted_causal.py:
+- Binary UP/DOWN models (LGBM, XGB, HGB, RF, ET, LogReg) — model direction IS the prediction
+- Meta-model P(correct) trained on out-of-fold predictions (no in-sample bias)
+- Multi-window causal features (5s/15s/30s/60s/120s) computed via searchsorted (fast)
+- Chronological validation split (last 20% of 2025), coverage vs period universe
+- Threshold/strategy frozen on validation, applied once to 2026 test
+"""
+from __future__ import annotations
+
+import copy
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
+sys.path.insert(0, str(Path(__file__).parent))
+
+import numpy as np
+import pandas as pd
+import warnings
+warnings.filterwarnings("ignore")
+
+from sklearn.ensemble import (
+    HistGradientBoostingClassifier, RandomForestClassifier,
+    ExtraTreesClassifier, VotingClassifier,
+)
+from sklearn.linear_model import LogisticRegression
+from sklearn.preprocessing import StandardScaler
+from sklearn.model_selection import TimeSeriesSplit
+
+from lightgbm import LGBMClassifier
+from xgboost import XGBClassifier
+
+from reverse.data.loader import load_primary_5m
+from reverse.data.preprocessing import build_labeled_frame
+from reverse.worst_predictor.supertrend_volume_engine import hybrid_misaligned_bb2_vol2_signal
+
+from run_1s_targeted_causal import (
+    discover_tick_files, read_tick_files, match_one_second_price,
+    calculate_metrics, TICK_TZ, DEFAULT_DELAY_MS, MAX_HOLDING_MS,
+    MIN_COVERAGE, TARGET_DA,
+)
+
+WINDOWS_S = [5, 15, 30, 60, 120]
+MAX_LOOKBACK_NS = 120 * 1_000_000_000
+RNG = 42
+
+
+def build_multiwindow_features(decisions, ticks):
+    """Causal multi-window features. Only ticks strictly before decision_time."""
+    tns = ticks.timestamp.array.as_unit("ns").asi8
+    prices = ticks.price.to_numpy(float)
+    volumes = (
+        ticks.volume.to_numpy(float)
+        if "volume" in ticks.columns
+        else np.ones(len(prices))
+    )
+
+    rows = []
+    for _, row in decisions.iterrows():
+        dns = row["decision_time"].value
+        end = int(np.searchsorted(tns, dns, side="left"))
+        start = int(np.searchsorted(tns, dns - MAX_LOOKBACK_NS, side="left"))
+        if end - start < 2:
+            continue
+
+        tt = tns[start:end]
+        p = prices[start:end]
+        v = volumes[start:end]
+
+        feats = {"entry_id": row["entry_id"], "engine_pred": float(row["prediction"])}
+
+        local = row["local_time"]
+        feats.update({
+            "minute_of_day": local.hour * 60 + local.minute,
+            "hour_of_day": local.hour,
+            "day_of_week": local.dayofweek,
+            "is_morning": 1.0 if 9 <= local.hour < 12 else 0.0,
+            "is_afternoon": 1.0 if 13 <= local.hour < 15 else 0.0,
+            "is_open_30min": 1.0 if 9 <= local.hour < 9.5 else 0.0,
+            "is_close_30min": 1.0 if 14.5 <= local.hour < 15 else 0.0,
+        })
+
+        for w in WINDOWS_S:
+            w_ns = w * 1_000_000_000
+            wi = int(np.searchsorted(tt, dns - w_ns, side="left"))
+            pw = p[wi:]
+            vw = v[wi:]
+            nw = len(pw)
+            pre = f"w{w}_"
+            feats[pre + "n"] = float(nw)
+            if nw < 2:
+                continue
+            dp = np.diff(pw)
+            dv = vw[1:]
+            base = pw[-1] if pw[-1] != 0 else 1.0
+            feats[pre + "ret_bps"] = (pw[-1] - pw[0]) / base * 1e4
+            feats[pre + "last_bps"] = (pw[-1] - pw[-2]) / base * 1e4
+            feats[pre + "vol_bps"] = (np.std(dp) / base * 1e4) if nw > 2 else 0.0
+            feats[pre + "up_frac"] = float(np.mean(dp > 0))
+            feats[pre + "dn_frac"] = float(np.mean(dp < 0))
+            feats[pre + "flat_frac"] = float(np.mean(dp == 0))
+            rng = pw.max() - pw.min()
+            feats[pre + "range_bps"] = rng / base * 1e4
+            feats[pre + "close_pos"] = (
+                (pw[-1] - pw.min()) / (rng + 1e-12) if rng > 0 else 0.5
+            )
+            feats[pre + "tps"] = nw / w
+            if nw > 3 and np.sum(np.abs(dv)) > 0:
+                sign_dp = np.sign(dp)
+                feats[pre + "ofi"] = float(
+                    np.sum(dv * sign_dp) / (np.sum(np.abs(dv)) + 1e-12)
+                )
+            else:
+                feats[pre + "ofi"] = 0.0
+            feats[pre + "accel_bps"] = (
+                float(np.mean(np.diff(dp))) / base * 1e4 if nw > 3 else 0.0
+            )
+
+        rows.append(feats)
+
+    return pd.DataFrame(rows)
+
+
+def make_models():
+    return {
+        "lgbm": LGBMClassifier(
+            n_estimators=300, learning_rate=0.05, num_leaves=31,
+            min_child_samples=20, subsample=0.8, colsample_bytree=0.8,
+            random_state=RNG, verbose=-1,
+        ),
+        "xgb": XGBClassifier(
+            n_estimators=300, learning_rate=0.05, max_depth=6,
+            subsample=0.8, colsample_bytree=0.8, random_state=RNG,
+            eval_metric="logloss",
+        ),
+        "hgb": HistGradientBoostingClassifier(
+            max_iter=300, max_depth=6, learning_rate=0.05,
+            min_samples_leaf=10, l2_regularization=0.1, random_state=RNG,
+        ),
+        "rf": RandomForestClassifier(
+            n_estimators=300, max_depth=15, min_samples_split=10,
+            min_samples_leaf=5, max_features="sqrt", random_state=RNG,
+            n_jobs=-1,
+        ),
+        "et": ExtraTreesClassifier(
+            n_estimators=300, max_depth=15, min_samples_split=10,
+            min_samples_leaf=5, max_features="sqrt", random_state=RNG,
+            n_jobs=-1,
+        ),
+        "lr": LogisticRegression(
+            max_iter=2000, C=0.1, penalty="l2", random_state=RNG,
+        ),
+    }
+
+
+def fit_all(models, X, y, scaler=None):
+    for name, m in models.items():
+        if name == "lr":
+            m.fit(scaler.transform(X), y)
+        else:
+            m.fit(X, y)
+    return models
+
+
+def predict_probs(models, X, scaler=None):
+    probs = []
+    preds = {}
+    for name, m in models.items():
+        Xin = scaler.transform(X) if name == "lr" else X
+        pr = m.predict_proba(Xin)[:, 1]
+        probs.append(pr)
+        preds[name] = (pr >= 0.5).astype(int) * 2 - 1  # -1 or +1
+    return np.mean(probs, axis=0), preds
+
+
+def direction_metrics(df):
+    """DA of model direction vs target on non-flat rows."""
+    directional = df[~df["flat"].astype(bool)]
+    if len(directional) == 0:
+        return np.nan, 0, 0
+    correct = int((directional["model_dir"] == directional["target_direction"]).sum())
+    return 100.0 * correct / len(directional), correct, len(directional)
+
+
+def run_v2(tick_path: Path, output_dir: Path):
+    print("=" * 80)
+    print("Targeted Causal v2 — binary direction + meta-confidence")
+    print("Target: >=70% DA with >=50% coverage")
+    print("=" * 80)
+
+    print("\n1. Loading OHLCV data...")
+    bars = load_primary_5m()
+    labeled = build_labeled_frame(bars, bar_minutes=5)
+
+    bar_ts = pd.to_datetime(bars["timestamp"], errors="coerce", utc=True)
+    oos = bar_ts.dt.year.to_numpy() >= 2020
+    decision_time = bar_ts + pd.Timedelta(minutes=5)
+    decisions = pd.DataFrame({
+        "entry_id": np.flatnonzero(oos).astype(np.int64),
+        "decision_time": decision_time[oos],
+    })
+    decisions["local_time"] = decisions.decision_time.dt.tz_convert(TICK_TZ)
+    decisions["year"] = decisions.local_time.dt.strftime("%Y")
+
+    print("\n2. Engine predictions (frozen)...")
+    predictions = hybrid_misaligned_bb2_vol2_signal(labeled).to_numpy(dtype=float)
+    decisions["prediction"] = predictions[oos]
+    decisions = decisions[decisions["prediction"].isin([-1, 1])].copy()
+    print(f"   Decisions with engine signal: {len(decisions):,}")
+
+    print("\n3. Loading tick data...")
+    local_min = decisions.local_time.min()
+    local_max = decisions.local_time.max()
+    tick_files = discover_tick_files(tick_path, local_min, local_max)
+    print(f"   Found {len(tick_files)} tick files")
+    ticks, _ = read_tick_files(tick_files)
+    print(f"   Loaded {len(ticks):,} ticks")
+
+    print("\n4. Matching 1-second outcomes...")
+    ledger = match_one_second_price(decisions, ticks, DEFAULT_DELAY_MS, MAX_HOLDING_MS)
+    print(f"   Matched {len(ledger):,} decisions")
+    if ledger.empty:
+        return
+
+    ledger["decision_time_utc"] = pd.to_datetime(ledger.decision_time_utc, utc=True)
+    ledger["local_time"] = ledger.decision_time_utc.dt.tz_convert(TICK_TZ)
+    ledger["year"] = ledger.local_time.dt.strftime("%Y")
+
+    print("\n5. Building multi-window causal features...")
+    feats = build_multiwindow_features(decisions, ticks)
+    print(f"   Features for {len(feats)} decisions")
+
+    df = ledger.merge(feats, on="entry_id", how="inner")
+    df["flat"] = df["flat"].astype(bool)
+    df = df.sort_values("decision_time_utc").reset_index(drop=True)
+    print(f"   Analysis frame: {len(df)} rows "
+          f"(2025={int((df.year=='2025').sum())}, 2026={int((df.year=='2026').sum())})")
+
+    feature_cols = [c for c in df.columns if c.startswith("w") or c in {
+        "minute_of_day", "hour_of_day", "day_of_week", "is_morning",
+        "is_afternoon", "is_open_30min", "is_close_30min", "engine_pred",
+    }]
+
+    # Chronological split: 2025 -> train (first 80%) / val (last 20%); 2026 -> test
+    d2025 = df[df.year == "2025"]
+    split_time = d2025["decision_time_utc"].quantile(0.8)
+    train_sel = df[(df.year == "2025") & (df.decision_time_utc <= split_time)]
+    val_sel = df[(df.year == "2025") & (df.decision_time_utc > split_time)]
+    test_sel = df[df.year == "2026"]
+    all2025 = df[df.year == "2025"]
+
+    print(f"   train={len(train_sel)}  val={len(val_sel)}  test={len(test_sel)}")
+
+    # Eligible decision counts per period (denominator for coverage)
+    dec = decisions.copy()
+    dec["year"] = dec.local_time.dt.strftime("%Y")
+    elig_train_period = len(dec[(dec.year == "2025") & (dec.decision_time <= split_time)])
+    elig_val = len(dec[(dec.year == "2025") & (dec.decision_time > split_time)])
+    elig_test = len(dec[dec.year == "2026"])
+    print(f"   eligible: train-period={elig_train_period} val={elig_val} test={elig_test}")
+
+    Xtr = train_sel[feature_cols].fillna(0).to_numpy(float)
+    ytr_dir = (train_sel["target_direction"] == 1).astype(int).to_numpy()
+    tr_flat = train_sel["flat"].to_numpy(bool)
+    # binary model trains on directional rows only
+    keep = ~tr_flat
+    Xtr_d, ytr_d = Xtr[keep], ytr_dir[keep]
+
+    print("\n6. Out-of-fold predictions on train (for meta-model)...")
+    models_tmp = make_models()
+    scaler_tmp = StandardScaler().fit(Xtr_d)
+    tscv = TimeSeriesSplit(n_splits=3)
+    oof = np.zeros(len(Xtr_d))
+    for tr_idx, va_idx in tscv.split(Xtr_d):
+        for name, m in models_tmp.items():
+            mm = copy.deepcopy(m)
+            Xin_tr = scaler_tmp.transform(Xtr_d[tr_idx]) if name == "lr" else Xtr_d[tr_idx]
+            Xin_va = scaler_tmp.transform(Xtr_d[va_idx]) if name == "lr" else Xtr_d[va_idx]
+            mm.fit(Xin_tr, ytr_d[tr_idx])
+            oof[va_idx] += mm.predict_proba(Xin_va)[:, 1] / len(models_tmp)
+    oof_dir = np.where(oof >= 0.5, 1, -1)
+    # map back to full train rows: flat rows get label 0 (can never be correct)
+    oof_full = np.zeros(len(train_sel), dtype=int)
+    oof_full[keep] = ((oof_dir == train_sel["target_direction"].to_numpy()[keep])
+                      ).astype(int)
+    meta_X = Xtr
+    meta_y = oof_full
+
+    print("\n7. Training final models on train split...")
+    models = make_models()
+    scaler = StandardScaler().fit(Xtr_d)
+    fit_all(models, Xtr_d, ytr_d, scaler)
+
+    meta = HistGradientBoostingClassifier(
+        max_iter=200, max_depth=5, learning_rate=0.05,
+        min_samples_leaf=15, l2_regularization=0.1, random_state=RNG,
+    )
+    meta.fit(meta_X, meta_y)
+
+    def predict_frame(df_in):
+        X = df_in[feature_cols].fillna(0).to_numpy(float)
+        p, per_model = predict_probs(models, X, scaler)
+        direction = np.where(p >= 0.5, 1, -1)
+        conf_dir = np.maximum(p, 1 - p)
+        agree = np.zeros(len(df_in))
+        for pred in per_model.values():
+            agree += (pred == direction).astype(int)
+        agree /= len(per_model)
+        meta_conf = meta.predict_proba(X)[:, 1]
+        out = df_in.copy()
+        out["p_dir"] = p
+        out["model_dir"] = direction
+        out["conf_dir"] = conf_dir
+        out["model_agree"] = agree
+        out["meta_conf"] = meta_conf
+        out["engine_agree"] = (out["prediction"] == direction).astype(float)
+        return out
+
+    print("\n8. Predicting validation period...")
+    val = predict_frame(val_sel)
+    print("\n9. Strategy search on VALIDATION only...")
+
+    def eval_mask(vdf, mask, elig):
+        sub = vdf[mask]
+        da, corr, ndir = direction_metrics(sub)
+        cov = len(sub) / elig if elig else 0.0
+        return {"da": da, "coverage": cov, "correct": corr,
+                "directional": ndir, "n_pred": len(sub)}
+
+    strategies = []
+
+    def add(name, mask):
+        r = eval_mask(val, mask, elig_val)
+        if r["directional"] > 0:
+            strategies.append({"strategy": name, **r})
+
+    for t in np.arange(0.30, 0.85, 0.01):
+        add(f"meta_{t:.2f}", val["meta_conf"] >= t)
+        add(f"dir_{t:.2f}", val["conf_dir"] >= t)
+        add(f"meta_dir_{t:.2f}", (val["meta_conf"] >= t) & (val["conf_dir"] >= t))
+        add(f"meta_eng_or_{t:.2f}", (val["meta_conf"] >= t) | (val["engine_agree"] == 1))
+        add(f"meta_eng_and_{t:.2f}", (val["meta_conf"] >= t) & (val["engine_agree"] == 1))
+        for w in (0.3, 0.5, 0.7):
+            c = w * val["meta_conf"] + (1 - w) * val["conf_dir"]
+            add(f"comb{w}_{t:.2f}", c >= t)
+        for k in (0.7, 0.8, 1.0):
+            add(f"meta_agree{k}_{t:.2f}",
+                (val["meta_conf"] >= t) & (val["model_agree"] >= k))
+        add(f"meta_morn_{t:.2f}", (val["meta_conf"] >= t) & (val["is_morning"] == 1))
+        add(f"meta_aft_{t:.2f}", (val["meta_conf"] >= t) & (val["is_afternoon"] == 1))
+
+    # volatility-regime mask: high if w120 vol above train median
+    vol_med = float(np.nanmedian(train_sel["w120_vol_bps"]))
+    val_highvol = val["w120_vol_bps"] >= vol_med
+    for t in np.arange(0.30, 0.85, 0.01):
+        add(f"meta_hvol_{t:.2f}", (val["meta_conf"] >= t) & val_highvol)
+        add(f"meta_lvol_{t:.2f}", (val["meta_conf"] >= t) & ~val_highvol)
+
+    sdf = pd.DataFrame(strategies)
+    valid = sdf[sdf.coverage >= MIN_COVERAGE]
+    if len(valid):
+        best = valid.loc[valid.da.idxmax()]
+    else:
+        best = sdf.loc[sdf.coverage.idxmax()]
+    print(f"\n   BEST VAL STRATEGY: {best['strategy']}  "
+          f"DA={best['da']:.2f}%  cov={best['coverage']:.2%}  n={int(best['n_pred'])}")
+
+    # Parse strategy -> mask function applied to any df
+    def make_mask(df_in, name):
+        t = float(name.split("_")[-1])
+        if name.startswith("meta_agree"):
+            k = float(name.split("_")[1].replace("agree", ""))
+            m = (df_in["meta_conf"] >= t) & (df_in["model_agree"] >= k)
+        elif name.startswith("meta_eng_or"):
+            m = (df_in["meta_conf"] >= t) | (df_in["engine_agree"] == 1)
+        elif name.startswith("meta_eng_and"):
+            m = (df_in["meta_conf"] >= t) & (df_in["engine_agree"] == 1)
+        elif name.startswith("meta_dir"):
+            m = (df_in["meta_conf"] >= t) & (df_in["conf_dir"] >= t)
+        elif name.startswith("meta_morn"):
+            m = (df_in["meta_conf"] >= t) & (df_in["is_morning"] == 1)
+        elif name.startswith("meta_aft"):
+            m = (df_in["meta_conf"] >= t) & (df_in["is_afternoon"] == 1)
+        elif name.startswith("meta_hvol"):
+            m = (df_in["meta_conf"] >= t) & (df_in["w120_vol_bps"] >= vol_med)
+        elif name.startswith("meta_lvol"):
+            m = (df_in["meta_conf"] >= t) & (df_in["w120_vol_bps"] < vol_med)
+        elif name.startswith("comb"):
+            w = float(name.split("_")[0].replace("comb", ""))
+            c = w * df_in["meta_conf"] + (1 - w) * df_in["conf_dir"]
+            m = c >= t
+        elif name.startswith("dir_"):
+            m = df_in["conf_dir"] >= t
+        elif name.startswith("meta_"):
+            m = df_in["meta_conf"] >= t
+        else:
+            m = df_in["meta_conf"] >= 0.3
+        return m
+
+    print("\n10. Retraining on ALL 2025 and predicting 2026 test...")
+    Xall = all2025[feature_cols].fillna(0).to_numpy(float)
+    yall_dir = (all2025["target_direction"] == 1).astype(int).to_numpy()
+    keep_all = ~all2025["flat"].to_numpy(bool)
+    Xall_d, yall_d = Xall[keep_all], yall_dir[keep_all]
+
+    models_f = make_models()
+    scaler_f = StandardScaler().fit(Xall_d)
+    fit_all(models_f, Xall_d, yall_d, scaler_f)
+
+    # meta-model on all-2025 OOF
+    models_oof = make_models()
+    scaler_oof = StandardScaler().fit(Xall_d)
+    oof2 = np.zeros(len(Xall_d))
+    for tr_idx, va_idx in TimeSeriesSplit(n_splits=3).split(Xall_d):
+        for name, m in models_oof.items():
+            mm = copy.deepcopy(m)
+            Xin_tr = scaler_oof.transform(Xall_d[tr_idx]) if name == "lr" else Xall_d[tr_idx]
+            Xin_va = scaler_oof.transform(Xall_d[va_idx]) if name == "lr" else Xall_d[va_idx]
+            mm.fit(Xin_tr, yall_d[tr_idx])
+            oof2[va_idx] += mm.predict_proba(Xin_va)[:, 1] / len(models_oof)
+    oof2_dir = np.where(oof2 >= 0.5, 1, -1)
+    oof2_full = np.zeros(len(all2025), dtype=int)
+    oof2_full[keep_all] = (
+        oof2_dir == all2025["target_direction"].to_numpy()[keep_all]
+    ).astype(int)
+    meta_f = HistGradientBoostingClassifier(
+        max_iter=200, max_depth=5, learning_rate=0.05,
+        min_samples_leaf=15, l2_regularization=0.1, random_state=RNG,
+    )
+    meta_f.fit(Xall, oof2_full)
+
+    Xt = test_sel[feature_cols].fillna(0).to_numpy(float)
+    pt, per_model_t = predict_probs(models_f, Xt, scaler_f)
+    dir_t = np.where(pt >= 0.5, 1, -1)
+    conf_t = np.maximum(pt, 1 - pt)
+    agree_t = np.zeros(len(test_sel))
+    for pr in per_model_t.values():
+        agree_t += (pr == dir_t).astype(int)
+    agree_t /= len(per_model_t)
+    meta_t = meta_f.predict_proba(Xt)[:, 1]
+
+    test = test_sel.copy()
+    test["p_dir"] = pt
+    test["model_dir"] = dir_t
+    test["conf_dir"] = conf_t
+    test["model_agree"] = agree_t
+    test["meta_conf"] = meta_t
+    test["engine_agree"] = (test["prediction"] == dir_t).astype(float)
+
+    mask = make_mask(test, best["strategy"])
+    test["final_prediction"] = np.where(mask, test["model_dir"], 0)
+    test["final_correct"] = (
+        (test["final_prediction"] == test["target_direction"])
+        & (~test["flat"])
+    )
+
+    sub = test[mask]
+    da, corr, ndir = direction_metrics(sub)
+    cov = len(sub) / elig_test if elig_test else 0.0
+
+    # unfiltered model DA for reference
+    da_all, corr_all, ndir_all = direction_metrics(test)
+
+    print("\n" + "=" * 80)
+    print("TEST RESULTS (2026)")
+    print("=" * 80)
+    print(f"Strategy: {best['strategy']}")
+    print(f"Conditional DA:        {da:.2f}%")
+    print(f"Coverage:              {cov:.2%}  ({len(sub):,}/{elig_test:,})")
+    print(f"Correct:               {corr:,} / {ndir:,} directional")
+    print(f"Unfiltered model DA:   {da_all:.2f}%  (all {ndir_all:,} directional)")
+    print(f"Target: 70% DA / 50% coverage -> {'PASS' if da >= 70 and cov >= 0.5 else 'FAIL'}")
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    test.to_csv(output_dir / "ONE_SECOND_TARGETED_CAUSAL_V2_LEDGER.csv", index=False)
+    pd.DataFrame(strategies).to_csv(
+        output_dir / "ONE_SECOND_TARGETED_CAUSAL_V2_VAL_STRATEGIES.csv", index=False
+    )
+    pd.DataFrame([{
+        "metric": "1second_targeted_causal_v2",
+        "val_strategy": best["strategy"],
+        "val_da_pct": best["da"],
+        "val_coverage_pct": best["coverage"] * 100,
+        "test_conditional_da_pct": da,
+        "test_coverage_pct": cov * 100,
+        "test_correct": corr,
+        "test_directional": ndir,
+        "unfiltered_da_pct": da_all,
+    }]).to_csv(
+        output_dir / "ONE_SECOND_TARGETED_CAUSAL_V2_SUMMARY.csv", index=False
+    )
+    print(f"\nSaved to {output_dir}")
+
+
+if __name__ == "__main__":
+    run_v2(Path("external/data/data"), Path("test_data/reports"))

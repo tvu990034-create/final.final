@@ -1,0 +1,82 @@
+{
+  "ledger": "test_data\\reports\\ONE_SECOND_TARGETED_CAUSAL_V17_LEDGER.csv",
+  "selective": {
+    "conditional_da_pct": 66.13095238095238,
+    "coverage_pct": 85.45207341944256,
+    "covered": 2514,
+    "eligible_decisions": 2942,
+    "directional": 1680,
+    "correct": 1111,
+    "flat_covered": 834,
+    "flat_covered_correct": 0,
+    "up_down_breakdown_pct": {
+      "-1": {
+        "n": 903,
+        "da_pct": 68.21705426356588
+      },
+      "1": {
+        "n": 777,
+        "da_pct": 63.7065637065637
+      }
+    }
+  },
+  "full_coverage_operating_point": {
+    "unfiltered_da_pct": 65.99763872491145,
+    "directional": 1694
+  },
+  "statistics": {
+    "da_ci95_block_bootstrap_by_date": {
+      "point": 0.6613095238095238,
+      "ci95": [
+        0.6384107837451681,
+        0.6844993885389921
+      ],
+      "n_days": 60,
+      "n_boot": 10000
+    },
+    "n_trading_days": 60,
+    "majority_class_baseline_pct": 53.48288075560803,
+    "random_baseline_pct": 50.0
+  },
+  "monthly": [
+    {
+      "month": "2026-09",
+      "covered": 844,
+      "directional": 566,
+      "da_pct": 63.074204946996474
+    },
+    {
+      "month": "2026-10",
+      "covered": 908,
+      "directional": 599,
+      "da_pct": 67.4457429048414
+    },
+    {
+      "month": "2026-11",
+      "covered": 762,
+      "directional": 515,
+      "da_pct": 67.96116504854369
+    }
+  ],
+  "execution_simulation": {
+    "assumptions": {
+      "point_value_vnd": 100000.0,
+      "tick_size": 0.1,
+      "commission_vnd_per_side": 20000.0,
+      "spread_ticks": 1.0,
+      "slippage_ticks_per_side": 1.0,
+      "cost_per_trade_vnd": 70000.0,
+      "note": "trade-price simulation; no queue priority, market impact, liquidity or position-sizing model; NOT live-fill validation"
+    },
+    "n_trades": 2514,
+    "gross_pnl_vnd": 13400000.00000027,
+    "net_pnl_vnd": -162579999.99999973,
+    "avg_net_per_trade_vnd": -64669.84884645972,
+    "win_rate_net": 0.009148766905330152,
+    "max_drawdown_vnd": 162490000.0000005,
+    "sharpe_per_trade_annualized_note": "per-trade Sharpe scaled by sqrt(n); not annualized (irregular spacing)",
+    "sharpe_stat": -159.16468098846457,
+    "profit_factor": 0.004409063074097012,
+    "turnover_contracts": 2514
+  }
+}

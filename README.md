@@ -56,6 +56,7 @@ pytest                                          # unit tests
 | `run_1s_targeted_causal.py` | v1 baseline (58.07% DA / 81.53% cov) + shared tick/matching/metrics utilities imported by v8 |
 | `run_1s_targeted_causal_v15.py` | **Canonical** — meta-ensemble, max coverage @ ≥70% DA → **70.02% / 56.19%** |
 | `run_1s_targeted_causal_v16.py` | High-coverage attempt → 66.19% / **81.27%** (70% DA infeasible at this coverage) |
+| `run_1s_targeted_causal_v17.py` | +sub-second/microstructure features → 66.13% / 85.45% |
 | `run_1s_targeted_causal_v13.py` | Max-DA variant → **70.26% / 55.30%** |
 | `run_1s_targeted_causal_v10.py` | Balanced variant → 68.65% / 68.63% |
 | `run_1s_targeted_causal_v14.py` | Meta-ensemble, loose DA floor → 69.15% / 60.54% |
@@ -94,6 +95,7 @@ Earlier experimental versions (v2–v7, v9 and ~80 other approaches) were remove
 | v11 | 67.28% | 69.75% | Engine vote replicas (no gain; removed) |
 | v12 | 68.64% | 66.86% | Magnitude-weighted training (no gain; removed) |
 | v16 | 66.19% | 81.27% | Max coverage; 70% DA infeasible at ≥80% cov |
+| v17 | 66.13% | 85.45% | +microstructure features; joint target still infeasible |
 
 An earlier 69.55% DA claim was invalidated (look-ahead leakage + test-set threshold tuning). All reported numbers above are post-fix, leakage-free OOS results. Full audit details: `test_data/reports/TARGETED_CAUSAL_V8_REPORT.md`.
 

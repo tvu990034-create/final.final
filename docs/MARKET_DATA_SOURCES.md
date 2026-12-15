@@ -22,22 +22,18 @@ The active target is the next contiguous five-minute candle's open-to-close dire
 ## Download the public tick archive
 
 ~~~
-pip install -r requirements.txt
-python scripts/prepare_dnse_tick_training.py --download
+pip install -r requirements-data.txt
+python scripts/download_test_data.py
+python scripts/audit_test_data.py
 ~~~
 
-This downloads the published compressed daily files to ignored local storage and writes a file-level SHA-256 inventory plus five-minute features and canonical target joins. Do not commit raw archives or generated Parquet files to Git; use the pinned upstream revision and manifest for reproducibility.
+For the canonical benchmark layout (`external/data/data/<year>/<CONTRACT>_<yyyymmdd>.csv.gz`), download each file listed in `external/data/data/MANIFEST.csv` from its `source_url` column and verify the `sha256` column before use. Do not commit raw archives; the manifest provides reproducibility.
 
 ## Acquire longer 1-minute and trade history
 
 Install Vnstock separately (optional; not a mandatory project dependency):
 
-~~~
-pip install vnstock
-python scripts/acquire_vn30f1m_vnstock.py --start 2023-01-01 --end 2026-12-09 --source dnse
-~~~
-
-The adapter saves raw provider responses locally under data/raw/provider_vnstock/. Run again with --source ssi if DNSE does not provide the requested historical range. Provider permissions, rate limits, and actual returned dates must be recorded from the output manifest. The script does not claim that requested dates were returned.
+Install Vnstock separately (optional; not a mandatory project dependency). The acquisition adapter script was retired; if needed, query Vnstock directly and record provider, retrieval time and checksums in a local manifest under `data/raw/`.
 
 ## What is still missing
 

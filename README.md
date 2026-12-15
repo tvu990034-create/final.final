@@ -16,6 +16,7 @@ Pipeline: `scripts/run_1s_targeted_causal_v15.py` (70% DA @ max coverage)
 Max-DA variant: `run_1s_targeted_causal_v13.py` — 70.26% DA / 55.30% cov
 Balanced variant: `run_1s_targeted_causal_v10.py` — 68.65% DA / 68.63% cov
 Reports: `test_data/reports/TARGETED_CAUSAL_V15_REPORT.md` (+ V13, V10)
+Full reproduction guide: `docs/REPRODUCIBILITY.md`
 
 ## Repository layout
 

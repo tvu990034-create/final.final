@@ -49,7 +49,7 @@ This repository contains research on predicting 1-second directional movements o
 - **Features**: Causal tick-based microstructure features
 - **Validation**: Chronological splits with purge/embargo
 - **Threshold Selection**: Validation set only (never test set)
-- **Coverage**: Minimum 40% of eligible predictions
+- **Coverage**: Minimum 50% of eligible predictions (target)
 - **Data Integrity**: SHA-256 verification of all data files
 - **Leakage Prevention**: Strict causal feature extraction
 - **Statistical Testing**: Confidence intervals and significance tests
@@ -78,8 +78,8 @@ This repository contains research on predicting 1-second directional movements o
 |----------|-----|----------|-------|
 | Optimized Causal | 56.67% | 8.50% | Enhanced features |
 | Enhanced Causal | 56.67% | 8.50% | Better models |
-| Targeted Causal | 58.07% | 81.53% | Best coverage |
-| Ultimate Causal | Running | - | Enhanced optimization |
+| Targeted Causal | 58.07% | 81.53% | **Best balance** (DA + coverage) |
+| Ultimate Causal | - | - | Terminated before completion |
 
 ### Direct Prediction Results
 
@@ -228,8 +228,14 @@ pip install pandas numpy scikit-learn
 ### Running Benchmarks
 
 ```bash
+# Best rigorous causal benchmark (58.07% DA / 81.53% coverage)
+python scripts/run_1s_targeted_causal.py
+
 # Rigorous causal benchmark
 python scripts/run_1s_rigorous_benchmark.py
+
+# Optimized causal benchmark
+python scripts/run_1s_optimized_causal.py
 
 # Direct prediction
 python scripts/run_1s_improved_robust.py
@@ -247,7 +253,7 @@ All data files are verified against SHA-256 hashes in `MANIFEST.csv`.
 ### Core Scripts
 
 - `scripts/run_1s_rigorous_benchmark.py` - Rigorous causal benchmark with proper validation
-- `scripts/run_1s_improved_robust.py` - Improved robust prediction (best result: 84.13% DA)
+- `scripts/run_1s_improved_robust.py` - Improved robust prediction (84.13% DA on small sample, likely overfit)
 - `scripts/run_1s_ohlcv_prediction.py` - OHLCV-based multi-horizon prediction
 - `scripts/run_1s_direct_prediction.py` - Direct tick-based prediction
 - `scripts/run_1s_engine_simple.py` - Engine-based evaluation
@@ -277,8 +283,10 @@ All data files are verified against SHA-256 hashes in `MANIFEST.csv`.
 - **run_1s_optimized_causal_v2.py**: Optimized version with better coverage
 - **run_1s_enhanced_causal.py**: Enhanced version with better models
 - **run_1s_enhanced_causal_v2.py**: Enhanced version with larger sample size
-- **run_1s_targeted_causal.py**: Targeted version for achieving 70% DA
-- **run_1s_ultimate_causal.py**: Ultimate version with best features and models
+- **run_1s_targeted_causal.py**: **Best rigorous result: 58.07% DA / 81.53% coverage**
+- **run_1s_ultimate_causal.py**: Enhanced optimization (terminated before completion)
+- **run_1s_fast_optimized_causal.py**: Faster optimized causal variant
+- **run_1s_hybrid_prediction.py**: Hybrid OHLCV + tick feature approach
 
 ### Direct Prediction
 
@@ -287,7 +295,7 @@ All data files are verified against SHA-256 hashes in `MANIFEST.csv`.
 - **run_1s_fast_direct.py**: Optimized feature extraction
 - **run_1s_ultra_fast.py**: Fastest implementation with numpy arrays
 - **run_1s_robust.py**: Robust version with cross-validation
-- **run_1s_improved_robust.py**: Best performing direct approach (84.13% DA)
+- **run_1s_improved_robust.py**: Best performing direct approach (84.13% DA on small sample, likely overfit)
 
 ### Engine-Based
 

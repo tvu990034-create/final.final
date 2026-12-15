@@ -42,7 +42,7 @@ pip install -r requirements.txt
 
 `requirements.txt` pins: numpy≥1.26, pandas≥2.1, scikit-learn≥1.4,
 xgboost≥2.1,<3.0, lightgbm≥4.0,<5.0 (lightgbm 4.7.0 was used), pyyaml,
-pytest, statsmodels. No GPU required; RF/ET use `n_jobs=-1`.
+pytest, statsmodels — all pinned in `requirements.txt`. No GPU required; RF/ET use `n_jobs=-1`. GitHub Actions are pinned to commit SHAs.
 
 Reproducibility seeds: `RNG = 42` everywhere; tree models additionally
 use seed-7 variants for ensemble diversity. Results are deterministic
@@ -200,7 +200,12 @@ pip install -r requirements.txt
 #    (source_url column) into external/data/data/<year>/ and verify sha256.
 
 # 3) Run the benchmark (~15 min; loads 27M ticks)
+git rev-parse HEAD   # record this commit with any reported result
 python scripts/run_1s_targeted_causal_v15.py
+
+# 4) Evidence audit: block-bootstrap CI, baselines, monthly breakdown,
+#    and a first-order execution-cost simulation (all from the ledger)
+python scripts/audit_v15_evidence.py
 ```
 
 Expected console tail:
@@ -269,7 +274,16 @@ Audit scripts:
 ```bash
 python scripts/investigate_leakage.py     # feature-target correlation scan
 python scripts/rigorous_verification.py   # independent metric recomputation
+python scripts/audit_v15_evidence.py     # CI/bootstrap/baselines/execution-cost audit
 ```
+
+Statistical detail: `test_data/reports/V15_EVIDENCE_AUDIT.md` reports the
+selective DA/coverage recomputed from the ledger, a 95% CI from a
+10,000-replicate **block bootstrap over whole trading dates** (accounts
+for serial correlation), majority-class (53.48%) and random (50%)
+baselines, per-month breakdowns, UP/DOWN/FLAT splits, and a gross-vs-net
+P&L simulation under explicit cost assumptions (commission, spread,
+slippage — trade prices only, not live fills).
 
 Audit results (v8, same pipeline): max feature–target |corr| ≈ 0.25
 (`engine_pred`), order-flow ≈ 0.14; spot-reconstructed `w5_ret_bps` /
@@ -310,14 +324,18 @@ CI: `.github/workflows/ci.yml` runs `pytest` on every push;
    on the same test window; we report the best operating point. Each
    run's *internal* selection was validation-only, but the version
    choice itself is a mild selection bias. Expect some regression OOS.
-2. **Confidence interval**: ~1,174 directional test outcomes →
-   95% CI ≈ ±2.7 pt; 70.02% could plausibly be ~67–73%.
+2. **Confidence interval**: date-cluster bootstrap 95% CI =
+   **[67.60%, 72.51%]** (`V15_EVIDENCE_AUDIT.md`); the point estimate
+   70.02% sits inside but the lower bound is below target.
 3. **Serial correlation**: consecutive 1-second decisions overlap in
    time; effective sample size < nominal.
 4. **Regime dependence**: the Sep–Nov 2026 test window may be favorable;
    the monthly benchmark workflow exists to check other periods.
-5. **DA ≠ profit**: no bid/ask, slippage, fees, or fill modeling.
-   This is a directional-accuracy benchmark, not a trading system.
+5. **DA ≠ profit**: first-order cost simulation (commission + spread +
+   slippage per trade) yields **negative net P&L** at this horizon
+   (`V15_EVIDENCE_AUDIT.md`); no live-fill, queue-priority, market-impact
+   or position-sizing model exists. This is a directional-accuracy
+   benchmark, not a trading system.
 6. **Coverage denominator**: coverage is vs all eligible engine-signal
    decisions (43,615/2,107/2,942 per split), including decisions with
    no matching tick — the strict interpretation.
@@ -336,5 +354,11 @@ scripts/run_1s_targeted_causal_v15.py    v15 canonical(70.02/56.19)
 src/reverse/                             engine, loaders, metrics, OOS checks
 tests/                                   pytest suite (no market data needed)
 data/manifests/TICK_MANIFEST.csv      tick file inventory + sha256 (tracked)
-test_data/reports/                       ledgers, summaries, reports
+scripts/audit_v15_evidence.py             evidence audit (CI, baselines, cost sim)
+scripts/fetch_manifest_ticks.py           manifest-driven tick downloader
+data/manifests/TICK_MANIFEST.csv          tracked tick inventory + sha256
+test_data/reports/                       ledgers, summaries, V15_EVIDENCE_AUDIT, reports
+docs/VALIDATION.md                       splits, embargo, freezing protocol
+docs/LEAKAGE_AUDIT.md                    leakage checks + residual risks
+docs/EXPERIMENT_HISTORY.md               full variant history incl. failures
 ```

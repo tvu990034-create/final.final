@@ -1,0 +1,51 @@
+# Experiment History
+
+Chronological record of the 1-second directional-accuracy research line.
+All test evaluations use the same untouched window (>= 2026-09-01) with
+validation-only selection. Deleted experimental scripts remain in git
+history (pre-cleanup commits before `71f6fc9`).
+
+## Results (test window, post-2026-09-01)
+
+| Variant | Script | DA % | Coverage % | Role |
+|---------|--------|------|------------|------|
+| v1 | `run_1s_targeted_causal.py` | 58.07 | 81.53 | baseline, shared utils |
+| v2 | (deleted) | 56.20 | 64.49 | binary UP/DOWN models |
+| v3 | (deleted) | 64.48 | 55.34 | walk-forward split |
+| v4 | (deleted) | 68.98 | 60.91 | order-flow + bar context + stacked meta |
+| v5 | (deleted) | 66.55 | 69.31 | 2s/10s windows, rank abstention, embargo |
+| v6 | (deleted) | 67.49 | 67.95 | engine hit-rate, streaks |
+| v7 | (deleted) | 67.29 | 69.10 | prob stack, seed averaging |
+| v8 | `run_1s_targeted_causal_v8.py` | 68.01 | 70.84 | train+val refit — max coverage |
+| v9 | (deleted) | 67.67 | 68.56 | model hit-rate + recency (no gain) |
+| v10 | `run_1s_targeted_causal_v10.py` | 68.65 | 68.63 | engine-state features — balanced |
+| v11 | (deleted) | 67.28 | 69.75 | VWAP features (no gain) |
+| v12 | (deleted) | 68.64 | 66.86 | magnitude-weighted (no gain) |
+| v13 | `run_1s_targeted_causal_v13.py` | 70.26 | 55.30 | max-DA operating point |
+| v14 | `run_1s_targeted_causal_v14.py` | 69.15 | 60.54 | meta-model ensemble |
+| **v15** | `run_1s_targeted_causal_v15.py` | **70.02** | **56.19** | **canonical: max cov @ val-DA>=63** |
+
+## Forward evaluation (post-artifact, 2026-11-27)
+
+`run_1s_frozen_forward.py`: frozen v15 artifact + absolute threshold
+tau=0.433732 → **90.91% DA / 60% coverage** on 11 directional decisions
+(inconclusive, n too small — see `FORWARD_EVAL_REPORT.md`).
+
+## Failed / negative results (preserved intentionally)
+
+- v9 model hit-rate + recency weighting: no gain, removed.
+- v11 VWAP-deviation features: no gain, removed.
+- v12 magnitude-weighted training: no gain, removed.
+- ~80 earlier experimental scripts (conditional-DA variants, OHLCV-only,
+  direct approaches, alternative horizons) were deleted in cleanup
+  `71f6fc9` for repo hygiene; they remain in git history and are listed
+  in the pre-cleanup tree.
+
+## Interpretation
+
+- Unfiltered model ceiling ≈ 65.7% DA; meta-filtering adds ~4 pts at
+  ~56% coverage.
+- v8–v15 spread is within the ±2.5 pt noise band; treat small
+  differences as noise.
+- The 70% headline is a point estimate; the date-cluster bootstrap 95% CI
+  is [67.60%, 72.51%] (`V15_EVIDENCE_AUDIT.md`).

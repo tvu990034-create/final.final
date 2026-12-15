@@ -33,7 +33,7 @@ scripts/                Benchmark & data tooling (see below)
 tests/                  pytest suite (CI runs this)
 config/                 data & validation configuration
 data/raw/               5-minute OHLCV bars (48,664 bars)
-docs/                   Data-source and project-spec notes
+docs/                   REPRODUCIBILITY, VALIDATION, LEAKAGE_AUDIT, EXPERIMENT_HISTORY, data-source notes
 test_data/reports/      Final ledgers, summaries, reports
 ```
 
@@ -43,7 +43,9 @@ Tick data (27M+ trades) is **not** committed — it is downloaded and hash-verif
 
 ```bash
 pip install -r requirements.txt
+python scripts/fetch_manifest_ticks.py        # download + sha256-verify tick data (~27M rows)
 python scripts/run_1s_targeted_causal_v15.py   # 70.02% DA / 56.19% cov (~15 min)
+python scripts/audit_v15_evidence.py           # stats CI + execution-cost audit from ledger
 pytest                                          # unit tests
 ```
 
@@ -57,6 +59,7 @@ pytest                                          # unit tests
 | `run_1s_targeted_causal_v10.py` | Balanced variant → 68.65% / 68.63% |
 | `run_1s_targeted_causal_v14.py` | Meta-ensemble, loose DA floor → 69.15% / 60.54% |
 | `run_1s_frozen_forward.py` | **Frozen forward eval** — v15 artifact + absolute val threshold on unseen data |
+| `audit_v15_evidence.py` | Evidence audit — date-cluster bootstrap CI, baselines, monthly/side breakdown, execution-cost simulation |
 | `fetch_manifest_ticks.py` | Download + sha256-verify tick files from tracked `data/manifests/TICK_MANIFEST.csv` into `external/data/data/` (canonical pipeline input) |
 | `run_1s_targeted_causal_v8.py` | Previous best — 68.01% DA / 70.84% cov (highest coverage variant) |
 | `run_monthly_1s_benchmark.py` | Monthly DA/coverage benchmark across periods |
@@ -94,10 +97,11 @@ An earlier 69.55% DA claim was invalidated (look-ahead leakage + test-set thresh
 
 ## Honest limitations
 
-- 70.26% DA is a point estimate (95% CI ≈ ±2.7pt at n≈1,140); v8–v13 share the same test window, so cross-version selection is mild experimenter bias — each run's internal selection was validation-only.
-- Serial correlation in 1s outcomes reduces effective sample size; expect some regression on future regimes.
-- DA is directional accuracy, not P&L — no transaction costs, slippage or fill realism modeled.
+- 70.02% DA is a point estimate; the date-cluster bootstrap 95% CI is **[67.60%, 72.51%]** (`test_data/reports/V15_EVIDENCE_AUDIT.md`) — the lower bound is below the 70% target.
+- v8–v15 share the same historical test window; each run's internal selection was validation-only, but cross-version selection is mild experimenter bias.
+- Serial correlation in 1s outcomes reduces effective sample size; expect regression on future regimes.
+- DA is directional accuracy, not P&L. A first-order cost simulation (commission + spread + slippage on trade prices) produces **negative net P&L** at this horizon — see `V15_EVIDENCE_AUDIT.md`. No live-fill or profitability claim is made.
 
 ## CI
 
-GitHub Actions runs `pytest` on every push (`.github/workflows/ci.yml`), plus a monthly 1s benchmark and a two-period OOS acceptance workflow.
+GitHub Actions runs compileall + the full pytest suite (with JUnit artifact) on every push/PR (`.github/workflows/ci.yml`), a monthly 1s benchmark, and a weekly+on-main two-period OOS acceptance workflow. All actions are pinned to commit SHAs.

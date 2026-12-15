@@ -72,6 +72,15 @@ This repository contains research on predicting 1-second directional movements o
 | Engine-Based | 45.03% | 100% | Engine predictions |
 | Engine-Confidence | 45.42% | 100% | Confidence filtering |
 
+### Optimized Causal Results
+
+| Approach | DA | Coverage | Notes |
+|----------|-----|----------|-------|
+| Optimized Causal | 56.67% | 8.50% | Enhanced features |
+| Enhanced Causal | 56.67% | 8.50% | Better models |
+| Targeted Causal | 58.07% | 81.53% | Best coverage |
+| Ultimate Causal | Running | - | Enhanced optimization |
+
 ### Direct Prediction Results
 
 | Approach | DA | Coverage | Notes |
@@ -80,6 +89,7 @@ This repository contains research on predicting 1-second directional movements o
 | Robust | 84.47% | 100% | Small sample, likely overfit |
 | Improved Robust | 84.13% | 100% | Small sample, likely overfit |
 | Verified | 59.38% | 100% | Independent verification |
+| Direct Prediction | 46.82% | 8.29% | Direct approach |
 
 ### OHLCV Results
 
@@ -263,6 +273,12 @@ All data files are verified against SHA-256 hashes in `MANIFEST.csv`.
 - **run_1s_rigorous_benchmark.py**: Implements strict causal features, chronological splits, and validation-only threshold selection
 - **run_1s_improved_causal.py**: Enhanced version with better feature engineering
 - **run_1s_fast_causal.py**: Optimized version for faster execution
+- **run_1s_optimized_causal.py**: Optimized version with enhanced features
+- **run_1s_optimized_causal_v2.py**: Optimized version with better coverage
+- **run_1s_enhanced_causal.py**: Enhanced version with better models
+- **run_1s_enhanced_causal_v2.py**: Enhanced version with larger sample size
+- **run_1s_targeted_causal.py**: Targeted version for achieving 70% DA
+- **run_1s_ultimate_causal.py**: Ultimate version with best features and models
 
 ### Direct Prediction
 
@@ -286,6 +302,7 @@ All data files are verified against SHA-256 hashes in `MANIFEST.csv`.
 
 - **run_1s_ohlcv_prediction.py**: Multi-horizon OHLCV prediction
 - **run_1s_candle_direction.py**: Candle-based direction prediction
+- **run_1s_ohlcv_enhanced.py**: Enhanced OHLCV features
 
 ### Advanced Features
 
@@ -302,10 +319,18 @@ All data files are verified against SHA-256 hashes in `MANIFEST.csv`.
 
 ## Conclusion
 
-Achieving 70% DA with 40% coverage on 1-second VN30F1M prediction appears **infeasible** with current data and methodology. The best honest results are:
+After extensive experimentation with rigorous methodology, achieving 70% DA with 50% coverage on 1-second VN30F1M prediction remains **challenging**. The best honest results are:
 
-- **~58% DA** with proper causal validation
+- **~58% DA** with proper causal validation and good coverage (81.53%)
 - **~59% DA** with independent verification
 - **~84% DA** on small samples (likely overfit)
 
-The original 69.55% claim was due to methodological errors. Future work should focus on longer prediction horizons, better features, or alternative data sources.
+The original 69.55% claim was due to methodological errors. The improved causal approach with confidence filtering shows promise but still falls short of the 70% DA target. Future work should focus on:
+
+1. **Longer prediction horizons** (5-10 seconds may be more predictable)
+2. **Better features** (order flow, market microstructure)
+3. **Ensemble methods** (combine multiple approaches)
+4. **Regime detection** (different models for different market conditions)
+5. **Alternative data** (order book, news sentiment)
+
+The repository contains comprehensive research infrastructure and honest assessment of 1-second directional prediction feasibility.

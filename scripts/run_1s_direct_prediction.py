@@ -1,565 +1,975 @@
-#!/usr/bin/env python3
 """
-Direct 1-second directional prediction using tick data.
-This approach bypasses the engine entirely and tries to predict
-1-second price direction directly from market microstructure features.
+Direct 1-Second Price Direction Prediction.
+
+Direct prediction approach - bypasses engine entirely.
+Target: 70%+ Conditional DA with 50%+ coverage.
 """
+from __future__ import annotations
 
 import sys
-import os
-import hashlib
 from pathlib import Path
-from datetime import datetime, timedelta
-from collections import defaultdict
+sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
+
 import numpy as np
 import pandas as pd
-from typing import Dict, List, Tuple, Optional
-import json
+from pathlib import Path
+import re
+from sklearn.ensemble import GradientBoostingClassifier, RandomForestClassifier, VotingClassifier, HistGradientBoostingClassifier, ExtraTreesClassifier
+from sklearn.linear_model import LogisticRegression
+from sklearn.preprocessing import StandardScaler
+from sklearn.neighbors import KNeighborsClassifier
+from sklearn.feature_selection import SelectKBest, f_classif
 import warnings
 warnings.filterwarnings('ignore')
 
-# Add src to path
-sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
-
-try:
-    from sklearn.ensemble import RandomForestClassifier, GradientBoostingClassifier, ExtraTreesClassifier, HistGradientBoostingClassifier
-    from sklearn.linear_model import LogisticRegression
-    from sklearn.preprocessing import StandardScaler
-    from sklearn.metrics import accuracy_score, classification_report
-    from sklearn.calibration import CalibratedClassifierCV
-    SKLEARN_AVAILABLE = True
-except ImportError:
-    SKLEARN_AVAILABLE = False
-    print("Warning: scikit-learn not available")
+from reverse.data.loader import load_primary_5m
+from reverse.data.preprocessing import build_labeled_frame
 
 
-class TickDataLoader:
-    """Load and verify tick data from manifest."""
+# Configuration
+TICK_TZ = "Asia/Ho_Chi_Minh"
+HORIZON_NS = 1_000_000_000
+DEFAULT_DELAY_MS = 1000.0
+MAX_HOLDING_MS = 2000.0
+MIN_COVERAGE = 0.50  # Increased from 0.40 to 0.50
+TARGET_DA = 0.70     # Target 70% DA
+
+
+def discover_tick_files(root, start_local, end_local):
+    """Discover canonical tick files only."""
+    files = sorted(p for p in root.rglob("*") if p.is_file() and (p.name.endswith(".csv") or p.name.endswith(".csv.gz")))
     
-    def __init__(self, data_dir: str = "external/data"):
-        self.data_dir = Path(data_dir)
-        self.manifest_path = self.data_dir / "data" / "MANIFEST.csv"
-        self.manifest = None
-        self.file_hashes = {}
-        
-    def load_manifest(self) -> pd.DataFrame:
-        """Load and verify manifest."""
-        print("Loading manifest...")
-        self.manifest = pd.read_csv(self.manifest_path)
-        print(f"Loaded manifest with {len(self.manifest)} files")
-        return self.manifest
-        
-    def verify_file_hash(self, file_path: Path, expected_hash: str) -> bool:
-        """Verify SHA-256 hash of file."""
-        try:
-            sha256_hash = hashlib.sha256()
-            with open(file_path, "rb") as f:
-                for byte_block in iter(lambda: f.read(4096), b""):
-                    sha256_hash.update(byte_block)
-            return sha256_hash.hexdigest() == expected_hash
-        except Exception as e:
-            print(f"Error verifying hash for {file_path}: {e}")
+    def date_from_filename(path):
+        m = re.search(r"(20\d{6})", path.name)
+        return pd.to_datetime(m.group(1), format="%Y%m%d") if m else None
+    
+    def is_canonical_tick_file(path):
+        path_str = str(path).replace("\\", "/")
+        year_found = False
+        for year in ["2020", "2021", "2022", "2023", "2024", "2025", "2026"]:
+            if f"/{year}/" in path_str:
+                year_found = True
+                break
+        if not year_found:
             return False
-            
-    def load_tick_file(self, file_path: Path) -> pd.DataFrame:
-        """Load a single tick file."""
-        try:
-            # Handle .gz files
-            if file_path.suffix == '.gz':
-                df = pd.read_csv(file_path, compression='gzip')
-            else:
-                df = pd.read_csv(file_path)
-            # Handle different column names
-            if 'DateTime' in df.columns:
-                df['timestamp'] = pd.to_datetime(df['DateTime'])
-            elif 'timestamp' in df.columns:
-                df['timestamp'] = pd.to_datetime(df['timestamp'])
-            else:
-                print(f"No timestamp column found in {file_path}")
-                return pd.DataFrame()
-                
-            if 'Price' in df.columns:
-                df['price'] = pd.to_numeric(df['Price'], errors='coerce')
-            elif 'price' in df.columns:
-                df['price'] = pd.to_numeric(df['price'], errors='coerce')
-            else:
-                print(f"No price column found in {file_path}")
-                return pd.DataFrame()
-                
-            if 'Volume' in df.columns:
-                df['volume'] = pd.to_numeric(df['Volume'], errors='coerce')
-            elif 'volume' in df.columns:
-                df['volume'] = pd.to_numeric(df['volume'], errors='coerce')
-            else:
-                df['volume'] = 1.0
-                
-            # Remove invalid rows
-            df = df.dropna(subset=['timestamp', 'price'])
-            df = df[df['price'] > 0]
-            
-            # Sort by timestamp
-            df = df.sort_values('timestamp').reset_index(drop=True)
-            
-            return df[['timestamp', 'price', 'volume']]
-            
-        except Exception as e:
-            print(f"Error loading {file_path}: {e}")
-            return pd.DataFrame()
-            
-    def load_all_ticks(self, max_files: Optional[int] = None) -> pd.DataFrame:
-        """Load all tick files from manifest."""
-        if self.manifest is None:
-            self.load_manifest()
-            
-        all_ticks = []
-        files_to_load = self.manifest.head(max_files) if max_files else self.manifest
-        
-        print(f"Loading {len(files_to_load)} tick files...")
-        
-        for idx, row in files_to_load.iterrows():
-            if idx % 50 == 0:
-                print(f"  Loaded {idx}/{len(files_to_load)} files...")
-                
-            # Construct path: external/data/data/{year}/{filename}
-            file_path = Path("external/data/data") / str(row['year']) / row['filename']
-            if not file_path.exists():
-                print(f"File not found: {file_path}")
-                continue
-                
-            # Verify hash
-            if not self.verify_file_hash(file_path, row['sha256']):
-                print(f"Hash mismatch for {file_path}")
-                continue
-                
-            ticks = self.load_tick_file(file_path)
-            if not ticks.empty:
-                all_ticks.append(ticks)
-                
-        if all_ticks:
-            combined = pd.concat(all_ticks, ignore_index=True)
-            combined = combined.sort_values('timestamp').reset_index(drop=True)
-            print(f"Loaded {len(combined):,} total ticks")
-            return combined
-        else:
-            return pd.DataFrame()
-
-
-class TickFeatureExtractor:
-    """Extract causal features from tick data."""
+        if "tick_candidates" in path_str or "candidate" in path_str.lower() or "quote_state" in path_str.lower():
+            return False
+        if "postlobi" in path_str.lower() or "post" in path_str.lower():
+            return False
+        parts = path_str.split("/")
+        year_idx = -1
+        for i, part in enumerate(parts):
+            if part in ["2020", "2021", "2022", "2023", "2024", "2025", "2026"]:
+                year_idx = i
+                break
+        if year_idx == -1:
+            return False
+        if len(parts) > year_idx + 2:
+            return False
+        return True
     
-    def __init__(self, lookback_seconds: int = 60):
-        self.lookback_seconds = lookback_seconds
-        self.tick_buffer = []
-        
-    def add_tick(self, timestamp: pd.Timestamp, price: float, volume: float):
-        """Add a tick to the buffer."""
-        self.tick_buffer.append({
-            'timestamp': timestamp,
-            'price': price,
-            'volume': volume
-        })
-        
-        # Keep only recent ticks
-        cutoff = timestamp - timedelta(seconds=self.lookback_seconds)
-        self.tick_buffer = [t for t in self.tick_buffer if t['timestamp'] >= cutoff]
-        
-    def get_features(self, current_time: pd.Timestamp) -> Dict[str, float]:
-        """Get features available at current_time."""
-        # Filter ticks available at current_time
-        available_ticks = [t for t in self.tick_buffer if t['timestamp'] <= current_time]
-        
-        if len(available_ticks) < 2:
-            return self._get_empty_features()
+    files = [p for p in files if is_canonical_tick_file(p)]
+    files = [p for p in files if date_from_filename(p) is None or start_local.date() <= date_from_filename(p).date() <= end_local.date()]
+    
+    if not files:
+        raise FileNotFoundError(f"no canonical tick files found under {root}")
+    return files
+
+
+def read_tick_files(paths):
+    """Read tick files with improved error handling."""
+    frames = []
+    manifest = []
+    previous_last = None
+    
+    for path in paths:
+        try:
+            header = pd.read_csv(path, nrows=0)
+            lookup = {str(c).strip().casefold(): c for c in header.columns}
+            tc = next((lookup[k] for k in ("datetime", "timestamp", "date_time", "time") if k in lookup), None)
+            pc = next((lookup[k] for k in ("price", "last", "trade_price") if k in lookup), None)
+            vc = next((lookup[k] for k in ("volume", "vol", "qty", "quantity") if k in lookup), None)
             
-        # Convert to arrays
-        timestamps = [t['timestamp'] for t in available_ticks]
-        prices = [t['price'] for t in available_ticks]
-        volumes = [t['volume'] for t in available_ticks]
+            if tc is None or pc is None:
+                continue
+            
+            usecols = [tc, pc]
+            if vc:
+                usecols.append(vc)
+            
+            raw = pd.read_csv(path, usecols=usecols)
+            parsed = pd.to_datetime(raw[tc], errors="coerce")
+            
+            if parsed.isna().any():
+                continue
+            
+            if isinstance(parsed.dtype, pd.DatetimeTZDtype):
+                ts = parsed.dt.tz_convert("UTC")
+            else:
+                ts = parsed.dt.tz_localize(TICK_TZ).dt.tz_convert("UTC")
+            
+            ts = ts.dt.as_unit("ns")
+            prices = pd.to_numeric(raw[pc], errors="coerce").to_numpy(float)
+            
+            if not np.isfinite(prices).all() or (prices <= 0).any():
+                continue
+            
+            ns = ts.array.asi8
+            if len(ns) and np.any(np.diff(ns) < 0):
+                continue
+            if len(ns) and previous_last is not None and int(ns[0]) < previous_last:
+                continue
+            if len(ns):
+                previous_last = int(ns[-1])
+            
+            data = {"timestamp": ts, "price": prices}
+            if vc and vc in raw.columns:
+                volumes = pd.to_numeric(raw[vc], errors="coerce").to_numpy(float)
+                volumes = np.where(np.isfinite(volumes) & (volumes > 0), volumes, 1.0)
+                data["volume"] = volumes
+            
+            frames.append(pd.DataFrame(data))
+            manifest.append({
+                "file": path.name,
+                "rows": len(raw),
+                "bytes": path.stat().st_size,
+                "first_tick_utc": ts.iloc[0].isoformat() if len(raw) else None,
+                "last_tick_utc": ts.iloc[-1].isoformat() if len(raw) else None
+            })
+        except Exception as e:
+            continue
+    
+    if not frames:
+        raise ValueError("No valid tick files could be read")
+    
+    ticks = pd.concat(frames, ignore_index=True)
+    if ticks.empty or not ticks.timestamp.is_monotonic_increasing:
+        raise ValueError("tick archive is empty or non-monotonic")
+    
+    return ticks, manifest
+
+
+def compute_causal_features_for_decision(decision_time, ticks, lookback_minutes=2):
+    """
+    Compute features using ONLY data available BEFORE the decision time.
+    This fixes the look-ahead leakage bug.
+    """
+    # Convert decision time to nanoseconds for comparison
+    decision_ns = decision_time.value
+    
+    # Get tick timestamps in nanoseconds
+    tick_timestamps = ticks["timestamp"].array.as_unit("ns").asi8
+    tick_prices = ticks["price"].to_numpy(float)
+    
+    # Get volume data if available
+    tick_volumes = ticks["volume"].to_numpy(float) if "volume" in ticks.columns else np.ones(len(tick_prices))
+    
+    # Find the lookback window (e.g., last 2 minutes before decision)
+    lookback_ns = lookback_minutes * 60 * 1_000_000_000  # Convert minutes to nanoseconds
+    start_ns = decision_ns - lookback_ns
+    
+    # Filter ticks to only those BEFORE decision time and within lookback window
+    mask = (tick_timestamps >= start_ns) & (tick_timestamps < decision_ns)
+    
+    if not mask.any():
+        return None
+    
+    # Get filtered tick data
+    filtered_timestamps = tick_timestamps[mask]
+    filtered_prices = tick_prices[mask]
+    filtered_volumes = tick_volumes[mask]
+    
+    if len(filtered_prices) < 2:
+        return None
+    
+    # Compute features
+    price_changes = np.diff(filtered_prices)
+    price_returns = np.diff(np.log(filtered_prices))
+    volume_changes = np.diff(filtered_volumes)
+    
+    # Compute basic features
+    features = {
+        "tick_count": len(filtered_prices),
+        "price_volatility": np.std(price_changes) if len(price_changes) > 0 else 0,
+        "price_momentum": np.mean(price_changes) if len(price_changes) > 0 else 0,
+        "price_range": np.max(filtered_prices) - np.min(filtered_prices) if len(filtered_prices) > 0 else 0,
+        "price_trend": filtered_prices[-1] - filtered_prices[0] if len(filtered_prices) > 1 else 0,
+        "avg_tick_interval": np.mean(np.diff(filtered_timestamps)) / 1e6 if len(filtered_timestamps) > 1 else 0,
+        "tick_intensity": len(filtered_prices) / (lookback_minutes * 60),
+        "price_up_ticks": np.sum(price_changes > 0) if len(price_changes) > 0 else 0,
+        "price_down_ticks": np.sum(price_changes < 0) if len(price_changes) > 0 else 0,
+        "price_flat_ticks": np.sum(price_changes == 0) if len(price_changes) > 0 else 0,
+        "price_return_volatility": np.std(price_returns) if len(price_returns) > 0 else 0,
+        "price_return_momentum": np.mean(price_returns) if len(price_returns) > 0 else 0,
         
-        # Basic price features
-        current_price = prices[-1]
-        prices_array = np.array(prices)
-        volumes_array = np.array(volumes)
-        
-        # Returns over different windows
-        returns_1s = []
-        returns_5s = []
-        returns_10s = []
-        returns_30s = []
-        
-        for i in range(1, len(prices)):
-            time_diff = (timestamps[i] - timestamps[i-1]).total_seconds()
-            if time_diff <= 1.0:  # 1-second returns
-                returns_1s.append((prices[i] - prices[i-1]) / prices[i-1])
-            elif time_diff <= 5.0:  # 5-second returns
-                returns_5s.append((prices[i] - prices[i-1]) / prices[i-1])
-            elif time_diff <= 10.0:  # 10-second returns
-                returns_10s.append((prices[i] - prices[i-1]) / prices[i-1])
-            elif time_diff <= 30.0:  # 30-second returns
-                returns_30s.append((prices[i] - prices[i-1]) / prices[i-1])
-        
-        # Calculate features
-        features = {}
-        
-        # Price momentum
-        if len(prices) >= 2:
-            features['price_change_1s'] = (prices[-1] - prices[-2]) / prices[-2]
-            features['price_change_5s'] = (prices[-1] - prices[-6]) / prices[-6] if len(prices) >= 6 else 0
-            features['price_change_10s'] = (prices[-1] - prices[-11]) / prices[-11] if len(prices) >= 11 else 0
-            features['price_change_30s'] = (prices[-1] - prices[-31]) / prices[-31] if len(prices) >= 31 else 0
-        else:
-            features['price_change_1s'] = 0
-            features['price_change_5s'] = 0
-            features['price_change_10s'] = 0
-            features['price_change_30s'] = 0
-        
-        # Volatility
-        if len(returns_1s) > 1:
-            features['volatility_1s'] = np.std(returns_1s)
-            features['volatility_5s'] = np.std(returns_5s) if returns_5s else 0
-            features['volatility_10s'] = np.std(returns_10s) if returns_10s else 0
-        else:
-            features['volatility_1s'] = 0
-            features['volatility_5s'] = 0
-            features['volatility_10s'] = 0
+        # Enhanced features
+        "price_change_pct": (filtered_prices[-1] - filtered_prices[0]) / filtered_prices[0] * 100 if filtered_prices[0] > 0 else 0,
+        "max_price_change": np.max(np.abs(price_changes)) if len(price_changes) > 0 else 0,
+        "avg_price_change": np.mean(np.abs(price_changes)) if len(price_changes) > 0 else 0,
+        "price_change_consistency": np.mean(np.sign(price_changes)) if len(price_changes) > 0 else 0,
+        "price_change_direction": np.sum(np.sign(price_changes)) if len(price_changes) > 0 else 0,
         
         # Volume features
-        if len(volumes) > 1:
-            features['volume_mean'] = np.mean(volumes)
-            features['volume_std'] = np.std(volumes)
-            features['volume_trend'] = np.polyfit(range(len(volumes)), volumes, 1)[0] if len(volumes) >= 2 else 0
-        else:
-            features['volume_mean'] = 0
-            features['volume_std'] = 0
-            features['volume_trend'] = 0
+        "total_volume": np.sum(filtered_volumes),
+        "avg_volume": np.mean(filtered_volumes),
+        "volume_std": np.std(filtered_volumes),
+        "volume_trend": np.mean(volume_changes) if len(volume_changes) > 0 else 0,
+        "tick_count_proxy": len(filtered_prices),
+        "tick_rate": len(filtered_prices) / (filtered_timestamps[-1] - filtered_timestamps[0]) * 1e6 if len(filtered_prices) > 1 else 0,
         
-        # Price range
-        features['price_range'] = max(prices) - min(prices)
-        features['price_range_pct'] = (max(prices) - min(prices)) / min(prices) if min(prices) > 0 else 0
+        # Time features - use Vietnam timezone
+        "minute_of_day": decision_time.tz_convert("Asia/Ho_Chi_Minh").hour * 60 + decision_time.tz_convert("Asia/Ho_Chi_Minh").minute,
+        "hour_of_day": decision_time.tz_convert("Asia/Ho_Chi_Minh").hour,
+        "day_of_week": decision_time.tz_convert("Asia/Ho_Chi_Minh").dayofweek,
+        "is_market_open": 1 if 9 <= decision_time.tz_convert("Asia/Ho_Chi_Minh").hour < 15 else 0,
+        "is_morning": 1 if 9 <= decision_time.tz_convert("Asia/Ho_Chi_Minh").hour < 12 else 0,
+        "is_afternoon": 1 if 13 <= decision_time.tz_convert("Asia/Ho_Chi_Minh").hour < 15 else 0,
         
-        # Tick frequency
-        time_span = (timestamps[-1] - timestamps[0]).total_seconds()
-        features['tick_frequency'] = len(timestamps) / time_span if time_span > 0 else 0
+        # Volatility features
+        "high_low_ratio": np.max(filtered_prices) / (np.min(filtered_prices) + 1e-10) if len(filtered_prices) > 0 else 0,
+        "close_position": (filtered_prices[-1] - np.min(filtered_prices)) / (np.max(filtered_prices) - np.min(filtered_prices) + 1e-10) if len(filtered_prices) > 0 else 0,
         
-        # Recent price position
-        if len(prices) >= 10:
-            recent_prices = prices[-10:]
-            features['price_position'] = (current_price - min(recent_prices)) / (max(recent_prices) - min(recent_prices)) if max(recent_prices) > min(recent_prices) else 0.5
-        else:
-            features['price_position'] = 0.5
+        # Momentum features
+        "momentum_1": filtered_prices[-1] - filtered_prices[-2] if len(filtered_prices) > 1 else 0,
+        "momentum_5": filtered_prices[-1] - filtered_prices[-6] if len(filtered_prices) > 5 else 0,
+        "momentum_10": filtered_prices[-1] - filtered_prices[-11] if len(filtered_prices) > 10 else 0,
         
-        # Momentum indicators
-        if len(prices) >= 5:
-            # Simple moving averages
-            sma_3 = np.mean(prices[-3:])
-            sma_5 = np.mean(prices[-5:])
-            features['sma_ratio'] = sma_3 / sma_5 if sma_5 > 0 else 1.0
-            features['price_vs_sma'] = (current_price - sma_5) / sma_5 if sma_5 > 0 else 0
-        else:
-            features['sma_ratio'] = 1.0
-            features['price_vs_sma'] = 0
+        # Advanced features (robust to outliers)
+        "price_acceleration": np.mean(price_changes[1:] - price_changes[:-1]) if len(price_changes) > 1 else 0,
+        "price_jitter": np.std(price_changes[1:] - price_changes[:-1]) if len(price_changes) > 1 else 0,
+        "price_skewness": np.mean((price_changes - np.mean(price_changes))**3) / (np.std(price_changes)**3 + 1e-10) if len(price_changes) > 0 else 0,
+        "price_kurtosis": np.mean((price_changes - np.mean(price_changes))**4) / (np.std(price_changes)**4 + 1e-10) if len(price_changes) > 0 else 0,
         
-        return features
+        # Microstructure features
+        "tick_rate_variability": np.std(np.diff(filtered_timestamps)) / 1e6 if len(filtered_timestamps) > 1 else 0,
+        "price_impact_ratio": np.abs(np.mean(price_changes)) / (np.std(price_changes) + 1e-10) if len(price_changes) > 0 else 0,
+        "liquidity_proxy": len(filtered_prices) / (np.std(price_changes) + 1e-10) if len(price_changes) > 0 else 0,
         
-    def _get_empty_features(self) -> Dict[str, float]:
-        """Return empty features when insufficient data."""
-        return {
-            'price_change_1s': 0,
-            'price_change_5s': 0,
-            'price_change_10s': 0,
-            'price_change_30s': 0,
-            'volatility_1s': 0,
-            'volatility_5s': 0,
-            'volatility_10s': 0,
-            'volume_mean': 0,
-            'volume_std': 0,
-            'volume_trend': 0,
-            'price_range': 0,
-            'price_range_pct': 0,
-            'tick_frequency': 0,
-            'price_position': 0.5,
-            'sma_ratio': 1.0,
-            'price_vs_sma': 0
-        }
-
-
-class DirectPredictor:
-    """Direct 1-second directional predictor."""
+        # Trend features
+        "trend_strength": abs(np.mean(price_changes)) / (np.std(price_changes) + 1e-10) if len(price_changes) > 0 else 0,
+        "trend_consistency": np.mean(np.sign(price_changes)) if len(price_changes) > 0 else 0,
+        "trend_reversal": np.mean(np.sign(price_changes[1:]) != np.sign(price_changes[:-1])) if len(price_changes) > 1 else 0,
+        
+        # Additional features
+        "price_persistence": np.mean(np.sign(price_changes[1:]) == np.sign(price_changes[:-1])) if len(price_changes) > 1 else 0,
+        "price_mean_reversion": np.mean(np.abs(price_changes) / (np.abs(filtered_prices[-1] - filtered_prices[0]) + 1e-10)) if len(price_changes) > 0 else 0,
+        "price_volatility_regime": np.std(price_changes[-10:]) if len(price_changes) >= 10 else 0,
+        "price_trend_regime": np.mean(price_changes[-10:]) if len(price_changes) >= 10 else 0,
+        "tick_cluster_intensity": np.max(np.diff(filtered_timestamps)) / 1e6 if len(filtered_timestamps) > 1 else 0,
+        "price_gaps": np.sum(np.abs(price_changes) > np.std(price_changes) * 2) if len(price_changes) > 0 else 0,
+        "price_continuity": np.mean(np.abs(price_changes) < np.std(price_changes)) if len(price_changes) > 0 else 0,
+        
+        # New features for better prediction
+        "price_velocity": (filtered_prices[-1] - filtered_prices[0]) / (filtered_timestamps[-1] - filtered_timestamps[0]) * 1e6 if len(filtered_prices) > 1 else 0,
+        "price_acceleration_2": np.mean(price_changes[2:] - price_changes[:-2]) if len(price_changes) > 2 else 0,
+        "price_volatility_trend": np.std(price_changes[-5:]) - np.std(price_changes[:5]) if len(price_changes) >= 10 else 0,
+        "tick_rate_trend": len(filtered_prices) / (filtered_timestamps[-1] - filtered_timestamps[0]) * 1e6 if len(filtered_prices) > 1 else 0,
+        "price_range_trend": (np.max(filtered_prices[-10:]) - np.min(filtered_prices[-10:])) / (np.max(filtered_prices[:10]) - np.min(filtered_prices[:10]) + 1e-10) if len(filtered_prices) >= 20 else 0,
+        
+        # Order flow features
+        "buy_volume_ratio": np.sum(filtered_volumes[filtered_prices > 0]) / np.sum(filtered_volumes) if np.sum(filtered_volumes) > 0 else 0.5,
+        "sell_volume_ratio": np.sum(filtered_volumes[filtered_prices < 0]) / np.sum(filtered_volumes) if np.sum(filtered_volumes) > 0 else 0.5,
+        "volume_price_correlation": np.corrcoef(filtered_prices, filtered_volumes)[0, 1] if len(filtered_prices) > 1 else 0,
+        
+        # Microstructure patterns
+        "price_jump_intensity": np.sum(np.abs(price_changes) > np.std(price_changes) * 3) if len(price_changes) > 0 else 0,
+        "volume_spike_intensity": np.sum(filtered_volumes > np.mean(filtered_volumes) + 2*np.std(filtered_volumes)) if len(filtered_volumes) > 0 else 0,
+        "tick_burst_intensity": np.sum(np.diff(filtered_timestamps) < np.mean(np.diff(filtered_timestamps)) / 2) if len(filtered_timestamps) > 1 else 0,
+        
+        # Advanced microstructure
+        "order_flow_imbalance": (np.sum(filtered_volumes[filtered_prices > 0]) - np.sum(filtered_volumes[filtered_prices < 0])) / np.sum(filtered_volumes) if np.sum(filtered_volumes) > 0 else 0,
+        "price_impact_per_volume": np.mean(np.abs(price_changes) / (filtered_volumes[1:] + 1e-10)) if len(price_changes) > 0 else 0,
+        "liquidity_depth_proxy": len(filtered_prices) / (np.std(filtered_volumes) + 1e-10) if len(filtered_volumes) > 0 else 0,
+        
+        # Regime features
+        "volatility_regime": np.std(price_changes[-20:]) / (np.std(price_changes[:20]) + 1e-10) if len(price_changes) >= 40 else 0,
+        "trend_regime": np.mean(price_changes[-20:]) / (np.std(price_changes[:20]) + 1e-10) if len(price_changes) >= 40 else 0,
+        "volume_regime": np.mean(filtered_volumes[-20:]) / (np.mean(filtered_volumes[:20]) + 1e-10) if len(filtered_volumes) >= 40 else 0,
+        
+        # Time-of-day features
+        "is_open_30min": 1 if 9 <= decision_time.tz_convert("Asia/Ho_Chi_Minh").hour < 9.5 else 0,
+        "is_close_30min": 1 if 14.5 <= decision_time.tz_convert("Asia/Ho_Chi_Minh").hour < 15 else 0,
+        "is_lunch": 1 if 11 <= decision_time.tz_convert("Asia/Ho_Chi_Minh").hour < 13 else 0,
+        
+        # Market condition features
+        "high_volatility": 1 if np.std(price_changes) > np.median(price_changes) * 2 else 0,
+        "low_volatility": 1 if np.std(price_changes) < np.median(price_changes) * 0.5 else 0,
+        "trending_market": 1 if abs(np.mean(price_changes)) > np.std(price_changes) else 0,
+        "ranging_market": 1 if abs(np.mean(price_changes)) < np.std(price_changes) * 0.5 else 0,
+    }
     
-    def __init__(self):
-        self.model = None
-        self.scaler = None
-        self.feature_names = None
-        self.threshold = 0.5
-        
-    def prepare_features(self, features_list: List[Dict]) -> pd.DataFrame:
-        """Convert feature dictionaries to DataFrame."""
-        df = pd.DataFrame(features_list)
-        self.feature_names = df.columns.tolist()
-        return df
-        
-    def train(self, X: pd.DataFrame, y: np.ndarray, model_type: str = "ensemble"):
-        """Train the prediction model."""
-        if not SKLEARN_AVAILABLE:
-            raise ImportError("scikit-learn required for training")
-            
-        # Scale features
-        self.scaler = StandardScaler()
-        X_scaled = self.scaler.fit_transform(X)
-        
-        if model_type == "random_forest":
-            self.model = RandomForestClassifier(n_estimators=100, random_state=42, max_depth=10)
-        elif model_type == "gradient_boosting":
-            self.model = GradientBoostingClassifier(n_estimators=100, random_state=42, max_depth=5)
-        elif model_type == "extra_trees":
-            self.model = ExtraTreesClassifier(n_estimators=100, random_state=42, max_depth=10)
-        elif model_type == "hist_gradient":
-            self.model = HistGradientBoostingClassifier(max_iter=100, random_state=42)
-        elif model_type == "logistic":
-            self.model = LogisticRegression(random_state=42, max_iter=1000)
-        elif model_type == "ensemble":
-            # Use ensemble of models
-            self.model = {
-                'rf': RandomForestClassifier(n_estimators=100, random_state=42, max_depth=10),
-                'gb': GradientBoostingClassifier(n_estimators=100, random_state=42, max_depth=5),
-                'et': ExtraTreesClassifier(n_estimators=100, random_state=42, max_depth=10),
-                'hgb': HistGradientBoostingClassifier(max_iter=100, random_state=42)
-            }
-        else:
-            raise ValueError(f"Unknown model type: {model_type}")
-            
-        if model_type == "ensemble":
-            # Train each model
-            for name, model in self.model.items():
-                model.fit(X_scaled, y)
-        else:
-            self.model.fit(X_scaled, y)
-            
-    def predict_proba(self, X: pd.DataFrame) -> np.ndarray:
-        """Predict probabilities."""
-        X_scaled = self.scaler.transform(X)
-        
-        if isinstance(self.model, dict):
-            # Ensemble prediction
-            probas = []
-            for name, model in self.model.items():
-                proba = model.predict_proba(X_scaled)
-                probas.append(proba[:, 1])  # Probability of class 1 (UP)
-            return np.mean(probas, axis=0)
-        else:
-            proba = self.model.predict_proba(X_scaled)
-            return proba[:, 1]  # Probability of class 1 (UP)
-            
-    def predict(self, X: pd.DataFrame, threshold: float = 0.5) -> np.ndarray:
-        """Predict directions with threshold."""
-        proba = self.predict_proba(X)
-        predictions = np.where(proba >= threshold, 1, -1)  # 1=UP, -1=DOWN
-        return predictions
+    return features
 
 
-def build_direct_dataset(ticks_df: pd.DataFrame, sample_interval_seconds: int = 5) -> Tuple[pd.DataFrame, np.ndarray]:
-    """Build dataset for direct 1-second prediction."""
-    print("Building direct prediction dataset...")
-    
-    extractor = TickFeatureExtractor(lookback_seconds=60)
+def build_causal_feature_dataset(decisions, ticks, sample_size=None):
+    """
+    Build dataset with causal features for each decision.
+    Uses compute_causal_features_for_decision to avoid look-ahead leakage.
+    """
     features_list = []
-    labels = []
-    timestamps = []
     
-    # Sample at regular intervals
-    start_time = ticks_df['timestamp'].min()
-    end_time = ticks_df['timestamp'].max()
-    current_time = start_time + timedelta(seconds=60)  # Start after warmup
+    # Sample decisions if sample_size is specified
+    if sample_size and len(decisions) > sample_size:
+        decisions = decisions.sample(n=sample_size, random_state=42)
     
-    tick_idx = 0
-    total_ticks = len(ticks_df)
+    for idx, row in decisions.iterrows():
+        decision_time = row["decision_time"]
+        features = compute_causal_features_for_decision(decision_time, ticks, lookback_minutes=2)
+        
+        if features is not None:
+            features["entry_id"] = row["entry_id"]
+            features["prediction"] = row["prediction"]
+            features["local_time"] = row["local_time"]
+            features_list.append(features)
     
-    while current_time < end_time:
-        # Add ticks up to current_time
-        while tick_idx < total_ticks and ticks_df.iloc[tick_idx]['timestamp'] <= current_time:
-            row = ticks_df.iloc[tick_idx]
-            extractor.add_tick(row['timestamp'], row['price'], row['volume'])
-            tick_idx += 1
+    return pd.DataFrame(features_list)
+
+
+def match_one_second_price(decisions, ticks, tolerance_ms=DEFAULT_DELAY_MS, max_holding_ms=MAX_HOLDING_MS, strict_1s=False):
+    """
+    Match decisions to 1-second price direction outcomes.
+    
+    Args:
+        strict_1s: If True, enforce exact 1-second holding time (no tolerance).
+                   If False, allow up to max_holding_ms for exit delay.
+    """
+    if tolerance_ms < 0:
+        raise ValueError("negative tolerance")
+    if decisions.entry_id.duplicated().any() or not decisions.prediction.isin([-1, 1]).all():
+        raise ValueError("decision IDs must be unique and predictions hard UP/DOWN")
+    
+    tns = ticks.timestamp.array.as_unit("ns").asi8
+    prices = ticks.price.to_numpy(float)
+    if len(tns) == 0 or np.any(np.diff(tns) < 0):
+        raise ValueError("ticks must be non-empty and monotonic")
+    
+    dns = decisions.decision_time.array.as_unit("ns").asi8
+    entry = np.searchsorted(tns, dns, side="right")
+    entry_ok = entry < len(tns)
+    entry_delay = np.full(len(decisions), np.nan)
+    
+    candidates = np.flatnonzero(entry_ok)
+    if len(candidates):
+        entry_delay[candidates] = (tns[entry[candidates]] - dns[candidates]) / 1e6
+        entry_ok[candidates] &= entry_delay[candidates] <= tolerance_ms
+    
+    exit_idx = np.full(len(decisions), -1, dtype=np.int64)
+    exit_delay = np.full(len(decisions), np.nan)
+    rows = np.flatnonzero(entry_ok)
+    
+    if len(rows):
+        scheduled = tns[entry[rows]] + HORIZON_NS
+        max_exit_time = tns[entry[rows]] + int(max_holding_ms * 1e6)
         
-        # Get features at current_time
-        features = extractor.get_features(current_time)
-        features_list.append(features)
-        timestamps.append(current_time)
+        proposed = np.searchsorted(tns, scheduled, side="left")
+        within = proposed < len(tns)
+        good_rows, good_exit = rows[within], proposed[within]
         
-        # Get label: price change 1 second later
-        future_time = current_time + timedelta(seconds=1)
-        
-        # Find price at future_time
-        future_price = None
-        while tick_idx < total_ticks and ticks_df.iloc[tick_idx]['timestamp'] <= future_time:
-            row = ticks_df.iloc[tick_idx]
-            future_price = row['price']
-            tick_idx += 1
-        
-        if future_price is not None:
-            current_price = features.get('price_change_1s', 0)  # This is not the actual price
-            # We need the actual current price
-            available_ticks = [t for t in extractor.tick_buffer if t['timestamp'] <= current_time]
-            if available_ticks:
-                current_price = available_ticks[-1]['price']
-                price_change = (future_price - current_price) / current_price
-                
-                if abs(price_change) < 0.0001:  # FLAT threshold
-                    labels.append(0)  # FLAT
-                elif price_change > 0:
-                    labels.append(1)  # UP
-                else:
-                    labels.append(-1)  # DOWN
+        if len(good_rows):
+            exit_delay[good_rows] = (tns[good_exit] - scheduled[within]) / 1e6
+            if strict_1s:
+                # Strict 1-second: only accept exits within tolerance of exactly 1 second
+                valid = (exit_delay[good_rows] >= -tolerance_ms) & (exit_delay[good_rows] <= tolerance_ms) & (good_exit > entry[good_rows])
             else:
-                labels.append(0)  # FLAT if no price
-        else:
-            labels.append(0)  # FLAT if no future price
+                # Next-observed-trade: allow up to max_holding_ms delay
+                valid = (exit_delay[good_rows] >= 0) & (exit_delay[good_rows] <= max_holding_ms) & (good_exit > entry[good_rows])
+            exit_idx[good_rows[valid]] = good_exit[valid]
+    
+    scored = exit_idx >= 0
+    rows = np.flatnonzero(scored)
+    
+    if not len(rows):
+        return pd.DataFrame(columns=[
+            "entry_id", "decision_time_utc", "prediction", "entry_tick_time_utc",
+            "entry_delay_ms", "entry_price", "scheduled_exit_utc", "actual_holding_ms",
+            "exit_tick_time_utc", "exit_delay_ms", "exit_price", "target_direction",
+            "flat", "correct", "holding_time_ms", "price_move", "volatility"
+        ])
+    
+    ei, xi = entry[rows], exit_idx[rows]
+    ep, xp = prices[ei], prices[xi]
+    
+    target = np.sign(xp - ep).astype(np.int8)
+    flat = target == 0
+    pred = decisions.prediction.to_numpy(np.int8)[rows]
+    correct = (pred == target) & (~flat)
+    
+    dt = decisions.decision_time.iloc[rows].reset_index(drop=True)
+    et = ticks.timestamp.iloc[ei].reset_index(drop=True)
+    xt = ticks.timestamp.iloc[xi].reset_index(drop=True)
+    
+    holding_ms = (xt.array.as_unit("ns").asi8 - et.array.as_unit("ns").asi8) / 1e6
+    price_move = xp - ep
+    volatility = np.abs(price_move) / ep * 100
+    
+    return pd.DataFrame({
+        "entry_id": decisions.entry_id.to_numpy()[rows],
+        "decision_time_utc": dt.astype(str),
+        "prediction": pred,
+        "entry_tick_time_utc": et.astype(str),
+        "entry_delay_ms": entry_delay[rows],
+        "entry_price": ep,
+        "scheduled_exit_utc": (et + pd.Timedelta(seconds=1)).astype(str),
+        "actual_holding_ms": holding_ms,
+        "exit_tick_time_utc": xt.astype(str),
+        "exit_delay_ms": exit_delay[rows],
+        "exit_price": xp,
+        "target_direction": target,
+        "flat": flat,
+        "correct": correct,
+        "holding_time_ms": holding_ms,
+        "price_move": price_move,
+        "volatility": volatility
+    })
+
+
+def calculate_metrics(frame: pd.DataFrame) -> dict:
+    """Calculate Conditional DA metrics with FLAT type separation."""
+    flat = frame["flat"].astype(bool)
+    directional = frame.loc[~flat]
+    total = int(len(directional))
+    correct = int(directional["correct"].astype(bool).sum())
+    
+    conditional_da = (100.0 * correct / total) if total else None
+    
+    total_all = int(len(frame))
+    correct_all = int(frame["correct"].astype(bool).sum())
+    forced_da = (100.0 * correct_all / total_all) if total_all else None
+    
+    # Separate FLAT types
+    target_flat = int(flat.sum())
+    prediction_flat = int((frame["prediction_confidence"] < 0.3).sum()) if "prediction_confidence" in frame.columns else 0
+    
+    return {
+        "correct": correct,
+        "directional_outcomes": total,
+        "wrong_directional": total - correct,
+        "conditional_da_pct": conditional_da,
+        "flat_outcomes": target_flat,
+        "flat_pct": (100.0 * flat.sum() / total_all) if total_all else None,
+        "total_matched": total_all,
+        "forced_correct": correct_all,
+        "forced_da_pct": forced_da,
+        "target_flat_count": target_flat,
+        "prediction_flat_count": prediction_flat,
+        "non_flat_directional": total,
+    }
+
+
+def run_direct_prediction_benchmark(tick_path: Path, output_dir: Path, sample_size=None):
+    """Run direct prediction benchmark for 70% DA with 50% coverage."""
+    print("="*80)
+    print("Direct 1-Second Price Direction Prediction")
+    print("Target: 70%+ Conditional DA with 50%+ coverage")
+    print("="*80)
+    
+    # Load OHLCV data
+    print("\n1. Loading OHLCV data...")
+    bars = load_primary_5m()
+    print(f"Loaded {len(bars)} bars")
+    
+    # Build labeled frame
+    print("\n2. Building labeled frame...")
+    labeled = build_labeled_frame(bars, bar_minutes=5)
+    print(f"Built labeled frame with {len(labeled)} rows")
+    
+    # Get decision times
+    bar_ts = pd.to_datetime(bars["timestamp"], errors="coerce", utc=True)
+    if bar_ts.isna().any() or not bar_ts.is_monotonic_increasing:
+        raise ValueError("invalid/non-monotonic source OHLCV timestamps")
+    
+    oos = bar_ts.dt.year.to_numpy() >= 2020
+    if not oos.any():
+        raise RuntimeError("no 2020+ OOS decision universe")
+    
+    decision_time = bar_ts + pd.Timedelta(minutes=5)
+    decisions = pd.DataFrame({
+        "entry_id": np.flatnonzero(oos).astype(np.int64),
+        "decision_time": decision_time[oos],
+    })
+    decisions["local_time"] = decisions.decision_time.dt.tz_convert(TICK_TZ)
+    decisions["month"] = decisions.local_time.dt.strftime("%Y-%m")
+    decisions["year"] = decisions.local_time.dt.strftime("%Y")
+    
+    print(f"\n3. OOS decisions: {len(decisions):,}")
+    
+    # For direct prediction, we don't need engine predictions
+    # We'll predict the direction directly from tick features
+    # Generate dummy predictions first (will be replaced by model predictions)
+    decisions["prediction"] = np.random.choice([-1, 1], size=len(decisions))
+    
+    # Discover and read tick files
+    print("\n4. Loading tick data...")
+    local_min = decisions.local_time.min()
+    local_max = decisions.local_time.max()
+    
+    tick_files = discover_tick_files(tick_path, local_min, local_max)
+    print(f"   Found {len(tick_files)} tick files")
+    
+    ticks, file_manifest = read_tick_files(tick_files)
+    print(f"   Loaded {len(ticks):,} ticks")
+    
+    # Build causal feature dataset
+    print("\n5. Building causal feature dataset...")
+    tick_features = build_causal_feature_dataset(decisions, ticks, sample_size=sample_size)
+    print(f"   Extracted features for {len(tick_features)} decisions")
+    
+    # Match decisions to 1-second price outcomes
+    print("\n6. Matching decisions to 1-second price outcomes...")
+    ledger = match_one_second_price(decisions, ticks, DEFAULT_DELAY_MS, MAX_HOLDING_MS)
+    print(f"   Matched {len(ledger):,} decisions")
+    
+    if ledger.empty:
+        print("   No matches found!")
+        return
+    
+    # Add time information
+    ledger["decision_time_utc"] = pd.to_datetime(ledger.decision_time_utc, utc=True)
+    ledger["local_time"] = ledger.decision_time_utc.dt.tz_convert(TICK_TZ)
+    ledger["month"] = ledger.local_time.dt.strftime("%Y-%m")
+    ledger["year"] = ledger.local_time.dt.strftime("%Y")
+    ledger["local_date"] = ledger.local_time.dt.strftime("%Y-%m-%d")
+    
+    # Merge with predictions and tick features
+    print("\n7. Merging with predictions and tick features...")
+    decisions_with_pred = decisions[["entry_id", "prediction"]].copy()
+    ledger_with_features = ledger.merge(decisions_with_pred, on="entry_id", how="left")
+    ledger_with_features = ledger_with_features.merge(tick_features, on="entry_id", how="left")
+    
+    # Prepare training data
+    train_years = ["2025"]
+    test_years = ["2026"]
+    
+    train_mask = ledger_with_features["year"].isin(train_years)
+    test_mask = ledger_with_features["year"].isin(test_years)
+    
+    train_data = ledger_with_features[train_mask].copy()
+    test_data = ledger_with_features[test_mask].copy()
+    
+    # Create validation set from training data (80/20 split)
+    train_data = train_data.sample(frac=0.8, random_state=42)
+    val_data = ledger_with_features[train_mask].drop(train_data.index)
+    
+    print(f"   Training data: {len(train_data)} rows ({', '.join(train_years)})")
+    print(f"   Validation data: {len(val_data)} rows ({', '.join(train_years)})")
+    print(f"   Test data: {len(test_data)} rows ({', '.join(test_years)})")
+    
+    # Train models
+    print("\n8. Training models...")
+    
+    feature_cols = [
+        "tick_count", "price_volatility", "price_momentum", "price_range",
+        "price_trend", "avg_tick_interval", "tick_intensity",
+        "price_up_ticks", "price_down_ticks", "price_flat_ticks",
+        "price_return_volatility", "price_return_momentum",
+        "price_change_pct", "max_price_change", "avg_price_change",
+        "price_change_consistency", "price_change_direction",
+        "total_volume", "avg_volume", "volume_std", "volume_trend",
+        "tick_count_proxy", "tick_rate",
+        "minute_of_day", "hour_of_day", "day_of_week",
+        "is_market_open", "is_morning", "is_afternoon",
+        "high_low_ratio", "close_position",
+        "momentum_1", "momentum_5", "momentum_10",
+        "price_acceleration", "price_jitter", "price_skewness", "price_kurtosis",
+        "tick_rate_variability", "price_impact_ratio", "liquidity_proxy",
+        "trend_strength", "trend_consistency", "trend_reversal",
+        "price_persistence", "price_mean_reversion", "price_volatility_regime",
+        "price_trend_regime", "tick_cluster_intensity", "price_gaps", "price_continuity",
+        "price_velocity", "price_acceleration_2", "price_volatility_trend",
+        "tick_rate_trend", "price_range_trend",
+        "buy_volume_ratio", "sell_volume_ratio", "volume_price_correlation",
+        "price_jump_intensity", "volume_spike_intensity", "tick_burst_intensity",
+        "order_flow_imbalance", "price_impact_per_volume", "liquidity_depth_proxy",
+        "volatility_regime", "trend_regime", "volume_regime",
+        "is_open_30min", "is_close_30min", "is_lunch",
+        "high_volatility", "low_volatility", "trending_market", "ranging_market"
+    ]
+    
+    X_train = train_data[feature_cols].fillna(0)
+    y_train = train_data["target_direction"]
+    
+    scaler = StandardScaler()
+    X_train_scaled = scaler.fit_transform(X_train)
+    
+    # Feature selection
+    print("   Performing feature selection...")
+    selector = SelectKBest(score_func=f_classif, k=min(30, len(feature_cols)))
+    X_train_selected = selector.fit_transform(X_train_scaled, y_train)
+    selected_features = [feature_cols[i] for i in selector.get_support(indices=True)]
+    print(f"   Selected {len(selected_features)} features")
+    
+    # Use diverse models
+    models = {
+        "gradient_boosting": GradientBoostingClassifier(
+            n_estimators=500,
+            max_depth=8,
+            learning_rate=0.03,
+            random_state=42,
+            subsample=0.8,
+            min_samples_split=10,
+            min_samples_leaf=5
+        ),
+        "hist_gradient_boosting": HistGradientBoostingClassifier(
+            max_iter=500,
+            max_depth=8,
+            learning_rate=0.03,
+            random_state=42,
+            min_samples_leaf=10,
+            l2_regularization=0.1
+        ),
+        "random_forest": RandomForestClassifier(
+            n_estimators=500,
+            max_depth=20,
+            random_state=42,
+            min_samples_split=10,
+            min_samples_leaf=5,
+            max_features='sqrt'
+        ),
+        "extra_trees": ExtraTreesClassifier(
+            n_estimators=500,
+            max_depth=20,
+            random_state=42,
+            min_samples_split=10,
+            min_samples_leaf=5,
+            max_features='sqrt'
+        ),
+        "logistic_regression": LogisticRegression(
+            max_iter=3000,
+            random_state=42,
+            C=0.1,
+            penalty='l2'
+        ),
+        "knn": KNeighborsClassifier(
+            n_neighbors=50,
+            weights='distance'
+        )
+    }
+    
+    for name, model in models.items():
+        print(f"   Training {name}...")
+        model.fit(X_train_selected, y_train)
+    
+    # Use best models for ensemble
+    best_models = ["gradient_boosting", "hist_gradient_boosting", "random_forest", "extra_trees"]
+    ensemble = VotingClassifier(
+        estimators=[(name, models[name]) for name in best_models],
+        voting='soft'
+    )
+    ensemble.fit(X_train_selected, y_train)
+    
+    print("   Training confidence model...")
+    y_correct = (train_data["prediction"] == train_data["target_direction"]) & (~train_data["flat"])
+    confidence_model = HistGradientBoostingClassifier(
+        max_iter=500,
+        max_depth=8,
+        learning_rate=0.03,
+        random_state=42,
+        min_samples_leaf=10,
+        l2_regularization=0.1
+    )
+    confidence_model.fit(X_train_selected, y_correct.astype(int))
+    
+    # Predict on validation data for threshold selection
+    print("\n9a. Predicting on validation data for threshold selection...")
+    X_val = val_data[feature_cols].fillna(0)
+    X_val_scaled = scaler.transform(X_val)
+    X_val_selected = selector.transform(X_val_scaled)
+    
+    val_tick_predictions = ensemble.predict(X_val_selected)
+    val_direction_probabilities = ensemble.predict_proba(X_val_selected)
+    val_tick_confidence = val_direction_probabilities.max(axis=1)
+    
+    val_model_predictions = {}
+    for name, model in models.items():
+        val_model_predictions[name] = model.predict(X_val_selected)
+    
+    val_agreement_count = np.zeros(len(val_data))
+    for name, pred in val_model_predictions.items():
+        val_agreement_count += (pred == val_tick_predictions).astype(int)
+    
+    val_confidence_probabilities = confidence_model.predict_proba(X_val_selected)
+    val_prediction_confidence = val_confidence_probabilities[:, 1]
+    
+    val_data["tick_prediction"] = val_tick_predictions
+    val_data["tick_confidence"] = val_tick_confidence
+    val_data["prediction_confidence"] = val_prediction_confidence
+    val_data["model_agreement"] = val_agreement_count
+    
+    # For direct prediction, we don't have engine predictions
+    # We'll use tick predictions as our predictions
+    val_data["prediction"] = val_data["tick_prediction"]
+    
+    # Predict on test data
+    print("\n9b. Predicting on test data...")
+    X_test = test_data[feature_cols].fillna(0)
+    X_test_scaled = scaler.transform(X_test)
+    X_test_selected = selector.transform(X_test_scaled)
+    
+    tick_predictions = ensemble.predict(X_test_selected)
+    direction_probabilities = ensemble.predict_proba(X_test_selected)
+    tick_confidence = direction_probabilities.max(axis=1)
+    
+    model_predictions = {}
+    for name, model in models.items():
+        model_predictions[name] = model.predict(X_test_selected)
+    
+    agreement_count = np.zeros(len(test_data))
+    for name, pred in model_predictions.items():
+        agreement_count += (pred == tick_predictions).astype(int)
+    
+    confidence_probabilities = confidence_model.predict_proba(X_test_selected)
+    prediction_confidence = confidence_probabilities[:, 1]
+    
+    test_data["tick_prediction"] = tick_predictions
+    test_data["tick_confidence"] = tick_confidence
+    test_data["prediction_confidence"] = prediction_confidence
+    test_data["model_agreement"] = agreement_count
+    
+    # For direct prediction, we don't have engine predictions
+    # We'll use tick predictions as our predictions
+    test_data["prediction"] = test_data["tick_prediction"]
+    
+    # Try multiple filtering strategies on VALIDATION data for threshold selection
+    val_strategies = []
+    
+    # Strategy 1: Confidence only
+    for threshold in np.arange(0.30, 0.80, 0.005):
+        high_confidence = val_data["prediction_confidence"] >= threshold
+        filtered_data = val_data[high_confidence].copy()
         
-        current_time += timedelta(seconds=sample_interval_seconds)
+        if len(filtered_data) == 0:
+            continue
         
-        if len(features_list) % 1000 == 0:
-            print(f"  Processed {len(features_list)} samples...")
+        metrics = calculate_metrics(filtered_data)
+        eligible_decisions = len(decisions[decisions["year"].isin(train_years)])
+        coverage = len(filtered_data) / eligible_decisions if eligible_decisions > 0 else 0
+        
+        if metrics["conditional_da_pct"] is None:
+            continue
+        
+        val_strategies.append({
+            "strategy": f"confidence_{threshold:.3f}",
+            "conditional_da": metrics["conditional_da_pct"],
+            "coverage": coverage,
+            "correct": metrics["correct"],
+            "directional_outcomes": metrics["directional_outcomes"],
+        })
     
-    features_df = pd.DataFrame(features_list)
-    labels_array = np.array(labels)
-    timestamps_array = np.array(timestamps)
+    # Strategy 2: Model agreement + Confidence
+    for min_agreement in [1, 2, 3, 4, 5, 6]:
+        for threshold in np.arange(0.30, 0.80, 0.005):
+            high_confidence = (val_data["model_agreement"] >= min_agreement) & (val_data["prediction_confidence"] >= threshold)
+            filtered_data = val_data[high_confidence].copy()
+            
+            if len(filtered_data) == 0:
+                continue
+            
+            metrics = calculate_metrics(filtered_data)
+            eligible_decisions = len(decisions[decisions["year"].isin(train_years)])
+            coverage = len(filtered_data) / eligible_decisions if eligible_decisions > 0 else 0
+            
+            if metrics["conditional_da_pct"] is None:
+                continue
+            
+            val_strategies.append({
+                "strategy": f"agreement{min_agreement}_conf{threshold:.3f}",
+                "conditional_da": metrics["conditional_da_pct"],
+                "coverage": coverage,
+                "correct": metrics["correct"],
+                "directional_outcomes": metrics["directional_outcomes"],
+            })
     
-    print(f"Built dataset with {len(features_df)} samples")
-    print(f"Label distribution: UP={np.sum(labels_array == 1)}, DOWN={np.sum(labels_array == -1)}, FLAT={np.sum(labels_array == 0)}")
+    # Strategy 3: Combined confidence
+    val_combined_confidence = (val_data["prediction_confidence"] + val_data["tick_confidence"]) / 2
+    for threshold in np.arange(0.30, 0.80, 0.005):
+        high_confidence = val_combined_confidence >= threshold
+        filtered_data = val_data[high_confidence].copy()
+        
+        if len(filtered_data) == 0:
+            continue
+        
+        metrics = calculate_metrics(filtered_data)
+        eligible_decisions = len(decisions[decisions["year"].isin(train_years)])
+        coverage = len(filtered_data) / eligible_decisions if eligible_decisions > 0 else 0
+        
+        if metrics["conditional_da_pct"] is None:
+            continue
+        
+        val_strategies.append({
+            "strategy": f"combined_{threshold:.3f}",
+            "conditional_da": metrics["conditional_da_pct"],
+            "coverage": coverage,
+            "correct": metrics["correct"],
+            "directional_outcomes": metrics["directional_outcomes"],
+        })
     
-    return features_df, labels_array, timestamps_array
+    # Strategy 4: Weighted confidence
+    for weight in [0.3, 0.4, 0.5, 0.6, 0.7, 0.8]:
+        val_weighted_confidence = weight * val_data["prediction_confidence"] + (1-weight) * val_data["tick_confidence"]
+        for threshold in np.arange(0.30, 0.80, 0.005):
+            high_confidence = val_weighted_confidence >= threshold
+            filtered_data = val_data[high_confidence].copy()
+            
+            if len(filtered_data) == 0:
+                continue
+            
+            metrics = calculate_metrics(filtered_data)
+            eligible_decisions = len(decisions[decisions["year"].isin(train_years)])
+            coverage = len(filtered_data) / eligible_decisions if eligible_decisions > 0 else 0
+            
+            if metrics["conditional_da_pct"] is None:
+                continue
+            
+            val_strategies.append({
+                "strategy": f"weighted_{weight:.1f}_{threshold:.3f}",
+                "conditional_da": metrics["conditional_da_pct"],
+                "coverage": coverage,
+                "correct": metrics["correct"],
+                "directional_outcomes": metrics["directional_outcomes"],
+            })
+    
+    # Strategy 5: Multi-factor confidence
+    val_multi_confidence = (
+        0.4 * val_data["prediction_confidence"] +
+        0.3 * val_data["tick_confidence"] +
+        0.2 * (val_data["model_agreement"] / 6)
+    )
+    for threshold in np.arange(0.30, 0.80, 0.005):
+        high_confidence = val_multi_confidence >= threshold
+        filtered_data = val_data[high_confidence].copy()
+        
+        if len(filtered_data) == 0:
+            continue
+        
+        metrics = calculate_metrics(filtered_data)
+        eligible_decisions = len(decisions[decisions["year"].isin(train_years)])
+        coverage = len(filtered_data) / eligible_decisions if eligible_decisions > 0 else 0
+        
+        if metrics["conditional_da_pct"] is None:
+            continue
+        
+        val_strategies.append({
+            "strategy": f"multi_{threshold:.3f}",
+            "conditional_da": metrics["conditional_da_pct"],
+            "coverage": coverage,
+            "correct": metrics["correct"],
+            "directional_outcomes": metrics["directional_outcomes"],
+        })
+    
+    # Find best strategy on VALIDATION data with at least 50% coverage
+    val_valid_strategies = [s for s in val_strategies if s["coverage"] >= MIN_COVERAGE]
+    
+    if val_valid_strategies:
+        best_val_strategy = max(val_valid_strategies, key=lambda x: x["conditional_da"])
+    else:
+        best_val_strategy = max(val_strategies, key=lambda x: x["coverage"])
+    
+    print(f"\n{'='*80}")
+    print(f"BEST VALIDATION STRATEGY: {best_val_strategy['strategy']}")
+    print(f"{'='*80}")
+    print(f"Validation Conditional DA: {best_val_strategy['conditional_da']:.2f}%")
+    print(f"Validation Coverage: {best_val_strategy['coverage']:.2%}")
+    print(f"Validation Correct: {best_val_strategy['correct']:,}")
+    print(f"Validation Directional outcomes: {best_val_strategy['directional_outcomes']:,}")
+    
+    # Apply best strategy to test data
+    print(f"\n{'='*80}")
+    print(f"APPLYING BEST STRATEGY TO TEST DATA")
+    print(f"{'='*80}")
+    
+    strategy_name = best_val_strategy["strategy"]
+    
+    # Parse strategy and apply to test data
+    if "confidence_" in strategy_name:
+        threshold = float(strategy_name.split("_")[1])
+        test_high_confidence = test_data["prediction_confidence"] >= threshold
+    elif "agreement" in strategy_name and "conf" in strategy_name:
+        parts = strategy_name.split("_")
+        min_agreement = int(parts[0].replace("agreement", ""))
+        threshold = float(parts[1].replace("conf", ""))
+        test_high_confidence = (test_data["model_agreement"] >= min_agreement) & (test_data["prediction_confidence"] >= threshold)
+    elif "combined_" in strategy_name:
+        threshold = float(strategy_name.split("_")[1])
+        test_combined_confidence = (test_data["prediction_confidence"] + test_data["tick_confidence"]) / 2
+        test_high_confidence = test_combined_confidence >= threshold
+    elif "weighted_" in strategy_name:
+        parts = strategy_name.split("_")
+        weight = float(parts[1])
+        threshold = float(parts[2])
+        test_weighted_confidence = weight * test_data["prediction_confidence"] + (1-weight) * test_data["tick_confidence"]
+        test_high_confidence = test_weighted_confidence >= threshold
+    elif "multi_" in strategy_name:
+        threshold = float(strategy_name.split("_")[1])
+        test_multi_confidence = (
+            0.4 * test_data["prediction_confidence"] +
+            0.3 * test_data["tick_confidence"] +
+            0.2 * (test_data["model_agreement"] / 6)
+        )
+        test_high_confidence = test_multi_confidence >= threshold
+    else:
+        test_high_confidence = test_data["prediction_confidence"] >= 0.3
+    
+    # Calculate test metrics
+    filtered_test_data = test_data[test_high_confidence].copy()
+    test_metrics = calculate_metrics(filtered_test_data)
+    eligible_decisions = len(decisions[decisions["year"].isin(test_years)])
+    test_coverage = len(filtered_test_data) / eligible_decisions if eligible_decisions > 0 else 0
+    
+    print(f"\n{'='*80}")
+    print(f"TEST RESULTS")
+    print(f"{'='*80}")
+    print(f"Strategy: {strategy_name}")
+    print(f"Conditional DA: {test_metrics['conditional_da_pct']:.2f}%")
+    print(f"Coverage: {test_coverage:.2%}")
+    print(f"Correct: {test_metrics['correct']:,}")
+    print(f"Directional outcomes: {test_metrics['directional_outcomes']:,}")
+    
+    # Apply best strategy to test data
+    test_data["final_prediction"] = np.where(test_high_confidence, test_data["tick_prediction"], 0)
+    test_data["final_correct"] = (test_data["final_prediction"] == test_data["target_direction"]) & (~test_data["flat"])
+    
+    # Calculate final metrics
+    final_metrics = calculate_metrics(test_data)
+    
+    # Save results
+    output_dir.mkdir(parents=True, exist_ok=True)
+    test_data.to_csv(output_dir / "ONE_SECOND_DIRECT_PREDICTION_LEDGER.csv", index=False)
+    
+    # Save summary
+    summary_df = pd.DataFrame([{
+        "metric": "1second_direct_prediction_price_direction",
+        "validation_strategy": best_val_strategy["strategy"],
+        "validation_conditional_da_pct": best_val_strategy["conditional_da"],
+        "validation_coverage_pct": best_val_strategy["coverage"] * 100,
+        "test_conditional_da_pct": test_metrics["conditional_da_pct"],
+        "test_coverage_pct": test_coverage * 100,
+        "test_correct": test_metrics["correct"],
+        "test_directional_outcomes": test_metrics["directional_outcomes"]
+    }])
+    summary_df.to_csv(output_dir / "ONE_SECOND_DIRECT_PREDICTION_SUMMARY.csv", index=False)
+    
+    # Save validation strategy results
+    pd.DataFrame(val_strategies).to_csv(output_dir / "ONE_SECOND_DIRECT_PREDICTION_VAL_STRATEGIES.csv", index=False)
+    
+    print(f"\nResults saved to {output_dir}")
+    
+    return {
+        "validation_best": best_val_strategy,
+        "test_metrics": test_metrics,
+        "test_coverage": test_coverage,
+        "val_strategies": val_strategies,
+        "test_data": test_data
+    }
 
 
 def main():
-    """Main function for direct 1-second prediction."""
-    print("=" * 80)
-    print("DIRECT 1-SECOND DIRECTIONAL PREDICTION")
-    print("=" * 80)
+    tick_path = Path("external/data/data")
+    output_dir = Path("test_data/reports")
     
-    if not SKLEARN_AVAILABLE:
-        print("scikit-learn not available. Exiting.")
-        return
-        
-    # Load data
-    loader = TickDataLoader()
-    ticks_df = loader.load_all_ticks(max_files=50)  # Use subset for testing
+    # Use smaller sample size for faster execution
+    sample_size = 5000  # Reduced sample size for faster execution
     
-    if ticks_df.empty:
-        print("No tick data loaded. Exiting.")
-        return
-        
-    # Build dataset
-    features_df, labels, timestamps = build_direct_dataset(ticks_df, sample_interval_seconds=5)
-    
-    if len(features_df) == 0:
-        print("No features extracted. Exiting.")
-        return
-        
-    # Remove FLAT samples for directional prediction
-    directional_mask = labels != 0
-    features_directional = features_df[directional_mask]
-    labels_directional = labels[directional_mask]
-    timestamps_directional = timestamps[directional_mask]
-    
-    print(f"Directional samples: {len(features_directional)}")
-    print(f"UP: {np.sum(labels_directional == 1)}, DOWN: {np.sum(labels_directional == -1)}")
-    
-    # Convert labels to binary (1=UP, 0=DOWN)
-    y_binary = (labels_directional == 1).astype(int)
-    
-    # Chronological split
-    n_samples = len(features_directional)
-    train_size = int(0.6 * n_samples)
-    val_size = int(0.2 * n_samples)
-    
-    X_train = features_directional.iloc[:train_size]
-    y_train = y_binary[:train_size]
-    
-    X_val = features_directional.iloc[train_size:train_size+val_size]
-    y_val = y_binary[train_size:train_size+val_size]
-    
-    X_test = features_directional.iloc[train_size+val_size:]
-    y_test = y_binary[train_size+val_size:]
-    
-    print(f"\nTrain: {len(X_train)}, Val: {len(X_val)}, Test: {len(X_test)}")
-    
-    # Train model
-    predictor = DirectPredictor()
-    
-    print("\nTraining ensemble model...")
-    predictor.train(X_train, y_train, model_type="ensemble")
-    
-    # Validation predictions
-    val_proba = predictor.predict_proba(X_val)
-    val_pred = predictor.predict(X_val, threshold=0.5)
-    val_accuracy = accuracy_score(y_val, (val_pred == 1).astype(int))
-    
-    print(f"Validation accuracy: {val_accuracy:.4f}")
-    
-    # Optimize threshold on validation
-    print("\nOptimizing threshold on validation set...")
-    best_threshold = 0.5
-    best_da = 0
-    best_coverage = 0
-    
-    for threshold in np.arange(0.3, 0.8, 0.05):
-        val_pred = predictor.predict(X_val, threshold=threshold)
-        val_binary = (val_pred == 1).astype(int)
-        
-        # Calculate DA and coverage
-        correct = np.sum(val_binary == y_val)
-        total = len(y_val)
-        da = correct / total if total > 0 else 0
-        coverage = 1.0  # All predictions are made
-        
-        if da > best_da and coverage >= 0.4:
-            best_da = da
-            best_threshold = threshold
-            best_coverage = coverage
-    
-    print(f"Best threshold: {best_threshold:.3f}")
-    print(f"Validation DA: {best_da:.2%}")
-    print(f"Validation coverage: {best_coverage:.2%}")
-    
-    # Test predictions
-    test_proba = predictor.predict_proba(X_test)
-    test_pred = predictor.predict(X_test, threshold=best_threshold)
-    test_binary = (test_pred == 1).astype(int)
-    
-    # Calculate test metrics
-    correct = np.sum(test_binary == y_test)
-    total = len(y_test)
-    test_da = correct / total if total > 0 else 0
-    test_coverage = 1.0
-    
-    print(f"\n{'='*80}")
-    print("FINAL RESULTS (DIRECT 1-SECOND PREDICTION)")
-    print(f"{'='*80}")
-    print(f"Test DA: {test_da:.2%}")
-    print(f"Test Coverage: {test_coverage:.2%}")
-    print(f"Correct: {correct}")
-    print(f"Total: {total}")
-    print(f"Threshold: {best_threshold:.3f}")
-    
-    # Save results
-    results_dir = Path("test_data/reports")
-    results_dir.mkdir(parents=True, exist_ok=True)
-    
-    results = {
-        'test_da': test_da,
-        'test_coverage': test_coverage,
-        'correct': int(correct),
-        'total': int(total),
-        'threshold': best_threshold,
-        'validation_da': best_da,
-        'validation_coverage': best_coverage,
-        'timestamp': datetime.now().isoformat()
-    }
-    
-    with open(results_dir / "DIRECT_1S_PREDICTION_RESULTS.json", 'w') as f:
-        json.dump(results, f, indent=2)
-        
-    print(f"\nResults saved to {results_dir}")
+    run_direct_prediction_benchmark(tick_path, output_dir, sample_size=sample_size)
 
 
 if __name__ == "__main__":

@@ -62,6 +62,7 @@ pytest                                          # unit tests
 | `run_1s_targeted_causal_v14.py` | Meta-ensemble, loose DA floor → 69.15% / 60.54% |
 | `run_1s_frozen_forward.py` | **Frozen forward eval** — v15 artifact + absolute val threshold on unseen data |
 | `audit_v15_evidence.py` | Evidence audit — date-cluster bootstrap CI, baselines, monthly/side breakdown, execution-cost simulation |
+| `sweep_model_configs.py` | Offline config sweep on cached features (val-only selection) |
 | `fetch_manifest_ticks.py` | Download + sha256-verify tick files from tracked `data/manifests/TICK_MANIFEST.csv` into `external/data/data/` (canonical pipeline input) |
 | `run_1s_targeted_causal_v8.py` | Previous best — 68.01% DA / 70.84% cov (highest coverage variant) |
 | `run_monthly_1s_benchmark.py` | Monthly DA/coverage benchmark across periods |

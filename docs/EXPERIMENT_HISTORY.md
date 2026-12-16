@@ -40,6 +40,7 @@ tau=0.433732 → **90.91% DA / 60% coverage** on 11 directional decisions
 - v11 VWAP-deviation features: no gain, removed.
 - v12 magnitude-weighted training: no gain, removed.
 - v16 70%-DA-at-80%-coverage attempt: coverage achieved, DA 66.19% — target infeasible on this data (see TARGETED_CAUSAL_V16_REPORT.md).
+- 18-config model sweep on cached features (rf/et/gbm/meta/ablation variants): best 67.47%/80.25% — see MODEL_SWEEP_REPORT.md
 - v17 microstructure features (0.5s/1s windows, Amihud impact, tick autocorr, etc.): unfiltered DA +0.3pt but joint target still infeasible — bottom-decile rank accuracy 57.6% vs required ~17% (see TARGETED_CAUSAL_V17_REPORT.md).
 - ~80 earlier experimental scripts (conditional-DA variants, OHLCV-only,
   direct approaches, alternative horizons) were deleted in cleanup

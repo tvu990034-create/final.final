@@ -27,6 +27,7 @@ history (pre-cleanup commits before `71f6fc9`).
 | v16 | `run_1s_targeted_causal_v16.py` | 66.19 | 81.27 | high-coverage attempt (70% DA target FAILED) |
 | v17 | `run_1s_targeted_causal_v17.py` | 66.13 | 85.45 | +sub-second/microstructure features (joint target FAILED) |
 | v18 | `run_1s_targeted_causal_v18.py` | 66.13 | 85.45 | +expected-value regressors (joint target FAILED, identical outcome) |
+| deepseq | `train_deepseq.py` + `build_seq_cache.py` | ~54 | n/a | GRU on raw tick sequences — standalone DA far below GBM, rejected |
 
 ## Forward evaluation (post-artifact, 2026-11-27)
 
@@ -41,6 +42,7 @@ tau=0.433732 → **90.91% DA / 60% coverage** on 11 directional decisions
 - v12 magnitude-weighted training: no gain, removed.
 - v16 70%-DA-at-80%-coverage attempt: coverage achieved, DA 66.19% — target infeasible on this data (see TARGETED_CAUSAL_V16_REPORT.md).
 - 18-config model sweep on cached features (rf/et/gbm/meta/ablation variants): best 67.47%/80.25% — see MODEL_SWEEP_REPORT.md
+- deepseq GRU on raw tick sequences: 54-56% standalone DA — paradigm rejected
 - v17 microstructure features (0.5s/1s windows, Amihud impact, tick autocorr, etc.): unfiltered DA +0.3pt but joint target still infeasible — bottom-decile rank accuracy 57.6% vs required ~17% (see TARGETED_CAUSAL_V17_REPORT.md).
 - ~80 earlier experimental scripts (conditional-DA variants, OHLCV-only,
   direct approaches, alternative horizons) were deleted in cleanup

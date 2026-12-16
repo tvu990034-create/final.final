@@ -49,6 +49,46 @@ python scripts/audit_v15_evidence.py           # stats CI + execution-cost audit
 pytest                                          # unit tests
 ```
 
+## Reproduce any variant
+
+All variants share the same causal pipeline (OHLCV → frozen engine → tick
+features → ensemble → OOF meta → validation-only selection → test). Each
+script writes `ONE_SECOND_TARGETED_CAUSAL_<V>_{LEDGER,SUMMARY,VAL_STRATEGIES}.csv`
+to `test_data/reports/` (~15–20 min each; requires tick data from step 2).
+
+| Variant | Command | Test DA / Cov | What differs |
+|---------|---------|---------------|--------------|
+| v1 baseline | `python scripts/run_1s_targeted_causal.py` | 58.07 / 81.53 | Engine meta-labeling + shared utils |
+| v8 | `python scripts/run_1s_targeted_causal_v8.py` | 68.01 / 70.84 | train+val refit, 5-fold OOF meta |
+| v10 | `python scripts/run_1s_targeted_causal_v10.py` | 68.65 / 68.63 | +engine-state features, 12-model ensemble |
+| v13 | `python scripts/run_1s_targeted_causal_v13.py` | 70.26 / 55.30 | max-DA operating point |
+| v14 | `python scripts/run_1s_targeted_causal_v14.py` | 69.15 / 60.54 | meta-model ensemble |
+| **v15** | `python scripts/run_1s_targeted_causal_v15.py` | **70.02 / 56.19** | canonical: max cov s.t. val DA ≥ 63 |
+| v16 | `python scripts/run_1s_targeted_causal_v16.py` | 66.19 / 81.27 | high-coverage push (rank f→0.995) |
+| v17 | `python scripts/run_1s_targeted_causal_v17.py` | 66.13 / 85.45 | +0.5s/1s windows, 7 microstructure features |
+| v18 | `python scripts/run_1s_targeted_causal_v18.py` | 66.13 / 85.45 | +expected-value regressors (no gain) |
+
+Other reproductions:
+
+```bash
+# Frozen forward eval (v15 artifact + absolute val threshold on 2026-11-27 data)
+python scripts/run_1s_frozen_forward.py            # 90.91% DA / 60% cov (n=11)
+
+# Evidence audit for ANY variant ledger (CI, baselines, cost sim)
+python scripts/audit_v15_evidence.py --ledger test_data/reports/ONE_SECOND_TARGETED_CAUSAL_V18_LEDGER.csv
+
+# Model-config sweep (needs cached features; ~5 min/config)
+python scripts/run_1s_targeted_causal_cachedump.py # rebuilds test_data/cache/features_v17.parquet (~20 min)
+python scripts/sweep_model_configs.py baseline trees_only rf_deep   # any config names
+
+# Deep sequence model (GRU on raw ticks)
+python scripts/build_seq_cache.py     # extract 128-tick sequences (~10 min)
+python scripts/train_deepseq.py       # train GRU, standalone DA eval (~5 min)
+```
+
+Earlier variants (v2–v7, v9, v11, v12 and ~80 other approaches) were removed
+in cleanup `71f6fc9`; they remain in git history.
+
 ## Scripts
 
 | Script | Purpose |

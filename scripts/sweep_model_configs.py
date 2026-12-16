@@ -529,6 +529,29 @@ def main():
         "abl_micro_only_extra": {"models": _te_models, "meta_models": _hgb_meta},
         "meta_move_weights": {"models": _te_models, "meta_models": _hgb_meta,
                               "meta_weights": "move"},
+        # seed-ensembles of the winning tree family
+        "trees_seeds": {"models": lambda: {
+                        "rf": all_models["rf"], "et": all_models["et"],
+                        "rf_s7": all_models["rf_s7"], "et_s7": all_models["et_s7"]},
+                       "meta_models": _hgb_meta},
+        "trees_seeds5": {"models": lambda: {
+                        "rf": all_models["rf"], "et": all_models["et"],
+                        "rf_s7": all_models["rf_s7"], "et_s7": all_models["et_s7"],
+                        "rf_deep": RandomForestClassifier(
+                            n_estimators=500, max_depth=25, min_samples_split=5,
+                            min_samples_leaf=3, max_features="sqrt",
+                            random_state=RNG, n_jobs=-1)},
+                       "meta_models": _hgb_meta},
+        "trees_gbm_mix": {"models": lambda: {
+                        "rf": all_models["rf"], "et": all_models["et"],
+                        "lgbm": all_models["lgbm"], "hgb": all_models["hgb"]},
+                       "meta_models": _hgb_meta},
+        "trees_meta_deep": {"models": _te_models,
+                            "meta_models": lambda: {
+                                "hgb": HistGradientBoostingClassifier(
+                                    max_iter=400, max_depth=7, learning_rate=0.04,
+                                    min_samples_leaf=10, l2_regularization=0.05,
+                                    random_state=RNG)}},
     }
 
     names = sys.argv[1:] or list(configs)

@@ -1,0 +1,2 @@
+config,val_strategy,val_da,val_cov,test_da,test_cov,test_correct,test_directional,unfiltered_da,secs
+trees_deep_meta1,rdir_0.960,59.85790408525755,0.764594209776934,66.52360515021459,0.8300475866757308,1085,1631,66.17473435655253,42.4

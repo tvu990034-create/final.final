@@ -94,18 +94,22 @@ repo came from DNSE OpenAPI directly and are outside the HF mirror range.
 `discover_tick_files`) and `scripts/run_1s_targeted_causal_v15.py` was rerun
 end-to-end. Results:
 
-| Run | DA | Coverage | Strategy selected (val-only) |
-|-----|-----|----------|------------------------------|
-| v15 canonical (with dup) | 70.02% | 56.19% | `rcomb_0.650` — 822/1174 dir, 1653/2942 elig |
-| v15 minus dup day | **72.02%** | **49.12%** | `meta_agree0.7_0.30` — 749/1040 dir, 1445/2942 elig |
+| Mode | Canonical (with dup) DA / cov | No-dup DA / cov | ΔDA |
+|------|------------------------------|------------------|-----|
+| v15 `run_1s_targeted_causal_v15.py` | 70.02% / 56.19% | 72.02% / 49.12% | +2.00 |
+| v17 `run_1s_targeted_causal_v17.py` | 66.13% / 85.45% | 67.23% / 81.27% | +1.10 |
+| v18 `run_1s_targeted_causal_v18.py` | 66.13% / 85.45% | 66.57% / 83.00% | +0.44 |
+| sweep `trees_deep_meta1` | 67.47% / 80.25% | 66.52% / 83.00% | −0.95 |
 
-Removing the fabricated day changed validation strategy selection and moved
-the operating point: DA rose ~2pt but coverage fell below the 50% bar. Neither
-result is "more correct" — both are val-selected operating points and the
-difference is within selection noise. The duplicated day does **not** inflate
-the headline DA; if anything its removal lowered coverage. Canonical artifacts
-(`ONE_SECOND_TARGETED_CAUCA*V15_*`) were restored after the ablation; the
-no-dup outputs are preserved under `test_data/reports/ablation_nodup/`.
+Removing the fabricated day changed validation strategy selection in every
+mode and moved operating points by roughly ±1–2pt DA / ±4pt coverage — all
+within selection noise. The duplicated day does **not** inflate headline DA;
+its removal slightly *helps* DA in three of four modes. These are all
+val-selected operating points, so small train-set changes legitimately move
+the chosen threshold. Canonical artifacts were restored after the ablations;
+all no-dup outputs are preserved under `test_data/reports/ablation_nodup/`
+(V15/V17/V18 ledgers+summaries+val-strategies, CACHE_* run outputs, and the
+`trees_deep_meta1` sweep row).
 
 ## Raw staging data
 

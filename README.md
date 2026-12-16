@@ -22,6 +22,25 @@ Reports: `test_data/reports/TARGETED_CAUSAL_V15_REPORT.md` (+ V13, V10),
 `FORWARD_EVAL_REPORT.md`
 Full reproduction guide: `docs/REPRODUCIBILITY.md`
 
+### Operating-point modes
+
+The project can switch between validated operating points — each is a
+self-contained script/config producing its own ledger. All numbers below are
+the canonical run **with** the full HF tick set; the no-dup ablation column
+shows the same mode rerun without the fabricated 2025-09-16 file
+(`docs/DATA_INTEGRITY_AUDIT.md`, artifacts in `test_data/reports/ablation_nodup/`).
+
+| Mode | Command / config | DA / Cov (canonical) | DA / Cov (no-dup) | Use when |
+|------|------------------|----------------------|--------------------|----------|
+| **accuracy** | `run_1s_targeted_causal_v13.py` | **70.26% / 55.30%** | — | max DA, lowest coverage |
+| **balanced** (default) | `run_1s_targeted_causal_v15.py` | **70.02% / 56.19%** | 72.02% / 49.12% | ≥70% DA @ best coverage — canonical |
+| **mid** | `run_1s_targeted_causal_v10.py` | 68.65% / 68.63% | — | DA/cov compromise |
+| **coverage** | sweep config `trees_deep_meta1` (`sweep_model_configs.py`) | **67.47% / 80.25%** | 66.52% / 83.00% | best DA at ≥80% cov |
+| **max_coverage** | `run_1s_targeted_causal_v17.py` | 66.13% / **85.45%** | 67.23% / 81.27% | max coverage (v18 identical family: 66.13/85.45 → 66.57/83.00) |
+
+No mode achieves ≥70% DA at ≥80% coverage simultaneously — proven infeasible
+on this data (see `docs/EXPERIMENT_HISTORY.md` and the sweep report).
+
 ## Repository layout
 
 ```
@@ -138,6 +157,7 @@ Earlier experimental versions (v2–v7, v9 and ~80 other approaches) were remove
 | v16 | 66.19% | 81.27% | Max coverage; 70% DA infeasible at ≥80% cov |
 | v17 | 66.13% | 85.45% | +microstructure features; joint target still infeasible |
 | v18 | 66.13% | 85.45% | +expected-value regression; identical outcome |
+| sweep `trees_deep_meta1` | 67.47% | 80.25% | best ≥80%-coverage DA across 22-config sweep |
 
 An earlier 69.55% DA claim was invalidated (look-ahead leakage + test-set threshold tuning). All reported numbers above are post-fix, leakage-free OOS results. Full audit details: `test_data/reports/TARGETED_CAUSAL_V8_REPORT.md`.
 

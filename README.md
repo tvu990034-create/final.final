@@ -33,11 +33,11 @@ scripts/                Benchmark & data tooling (see below)
 tests/                  pytest suite (CI runs this)
 config/                 data & validation configuration
 data/raw/               5-minute OHLCV bars (48,664 bars)
-docs/                   REPRODUCIBILITY, VALIDATION, LEAKAGE_AUDIT, EXPERIMENT_HISTORY, REQUIREMENTS_COMPLIANCE, data-source notes
+docs/                   REPRODUCIBILITY, VALIDATION, LEAKAGE_AUDIT, DATA_INTEGRITY_AUDIT, EXPERIMENT_HISTORY, REQUIREMENTS_COMPLIANCE, data-source notes
 test_data/reports/      Final ledgers, summaries, reports
 ```
 
-Tick data (27M+ trades) is **not** committed — it is downloaded and hash-verified via `scripts/download_test_data.py` (see `test_data/README.md`).
+Tick data (27M+ trades) is **not** committed — it is downloaded and hash-verified via `scripts/download_test_data.py` (see `test_data/README.md`). Integrity audit vs an independent vendor: `docs/DATA_INTEGRITY_AUDIT.md` — found 1 duplicated day (2025-09-16, ablated: see report) and synthetic sub-second timestamps; prices verified ~65-77% exact at 1s resolution.
 
 ## Quickstart
 

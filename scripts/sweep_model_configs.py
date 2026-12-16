@@ -560,7 +560,13 @@ def main():
         if n not in configs:
             print("unknown config", n); continue
         rows.append(run_config(n, configs[n], data))
-        pd.DataFrame(rows).to_csv(OUT, index=False)
+        # merge with any existing results (keyed by config) instead of overwriting
+        newdf = pd.DataFrame(rows)
+        if OUT.exists():
+            old = pd.read_csv(OUT)
+            newdf = pd.concat([old[~old.config.isin(newdf.config)], newdf],
+                              ignore_index=True)
+        newdf.to_csv(OUT, index=False)
     print(pd.DataFrame(rows).to_string())
 
 

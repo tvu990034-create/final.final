@@ -361,4 +361,5 @@ test_data/reports/                       ledgers, summaries, V15_EVIDENCE_AUDIT,
 docs/VALIDATION.md                       splits, embargo, freezing protocol
 docs/LEAKAGE_AUDIT.md                    leakage checks + residual risks
 docs/EXPERIMENT_HISTORY.md               full variant history incl. failures
+docs/REQUIREMENTS_COMPLIANCE.md         per-requirement status matrix
 ```

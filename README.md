@@ -33,7 +33,7 @@ scripts/                Benchmark & data tooling (see below)
 tests/                  pytest suite (CI runs this)
 config/                 data & validation configuration
 data/raw/               5-minute OHLCV bars (48,664 bars)
-docs/                   REPRODUCIBILITY, VALIDATION, LEAKAGE_AUDIT, EXPERIMENT_HISTORY, data-source notes
+docs/                   REPRODUCIBILITY, VALIDATION, LEAKAGE_AUDIT, EXPERIMENT_HISTORY, REQUIREMENTS_COMPLIANCE, data-source notes
 test_data/reports/      Final ledgers, summaries, reports
 ```
 
@@ -140,6 +140,10 @@ Earlier experimental versions (v2–v7, v9 and ~80 other approaches) were remove
 | v18 | 66.13% | 85.45% | +expected-value regression; identical outcome |
 
 An earlier 69.55% DA claim was invalidated (look-ahead leakage + test-set threshold tuning). All reported numbers above are post-fix, leakage-free OOS results. Full audit details: `test_data/reports/TARGETED_CAUSAL_V8_REPORT.md`.
+
+## Requirements compliance
+
+Full checklist mapping: `docs/REQUIREMENTS_COMPLIANCE.md` — honest per-item status including what is NOT yet satisfied (prospective OOS accumulation, execution-cost modeling, branch protection).
 
 ## Honest limitations
 

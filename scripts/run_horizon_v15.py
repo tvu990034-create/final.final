@@ -503,6 +503,18 @@ def run_v2(tick_path: Path, output_dir: Path):
         # Volatility-of-volatility: dispersion of |returns| — regime instability
         barfeat["bar_vol_of_vol"] = absret.rolling(20).std() / (absret.rolling(60).mean() + 1e-12)
 
+    if XTRA_FEATURES:
+        # Extended bar context: longer momentum, day-open distance,
+        # consecutive same-direction bar count.
+        barfeat["bar_mom24"] = cb / cb.shift(24) - 1.0
+        barfeat["bar_mom48"] = cb / cb.shift(48) - 1.0
+        first_open = ob.groupby(day_key).transform("first")
+        barfeat["bar_from_open"] = cb / first_open - 1.0
+        sgn = np.sign(ret1.fillna(0.0))
+        grp = (sgn != sgn.shift()).cumsum()
+        barfeat["bar_streak"] = sgn.groupby(grp).cumcount() + 1
+        barfeat["bar_streak"] = barfeat["bar_streak"] * sgn
+
     dec_b = decisions[["entry_id", "decision_time"]].copy()
     dec_b["decision_time_utc"] = pd.to_datetime(dec_b["decision_time"], utc=True)
     dec_b = dec_b.sort_values("decision_time_utc")
@@ -516,6 +528,9 @@ def run_v2(tick_path: Path, output_dir: Path):
        "eng_int16", "eng_mom10"] + (
         ["bar_er3", "bar_er6", "bar_er12", "bar_vol_of_vol"]
         if os.environ.get("REGIME_FEATURES", "0") == "1" else []
+    ) + (
+        ["bar_mom24", "bar_mom48", "bar_from_open", "bar_streak"]
+        if XTRA_FEATURES else []
     )]
     df = df.merge(bar_map, on="entry_id", how="left")
 

@@ -50,6 +50,19 @@ Artifacts: `test_data/reports/HORIZON{5,15,30,60,300,900}_*`,
 | 300s | 55.27 | 47.65 | +LF |
 | 900s | 56.03 | 45.34 | +LF+REGIME |
 
+## Round 3: predicted-move-size gating (PMAG)
+
+Added a magnitude head (HGB regressor: causal features -> predicted |move|
+in bps, refit on all pre-test data) and 90 move-gated strategies
+(`pmag<q>_<t>`, `pmagdir<q>_<t>`: confidence threshold AND predicted move
+>= q bps) to the validation strategy search. Rerun of all 7 modes:
+
+**No pmag strategy won on validation at any horizon** — every mode
+re-selected its previous best strategy with identical test DA/coverage.
+Predicted move size does not separate directionally-predictable rows
+ex-ante, consistent with the deadband post-hoc analysis (DA rises with
+|move| only at 1-15s on tiny samples, and is flat ~55% at >=300s).
+
 No configuration approaches the 1s result; the gap is ~14pt at best.
 
 ## Findings

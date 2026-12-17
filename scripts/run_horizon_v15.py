@@ -23,8 +23,8 @@ import warnings
 warnings.filterwarnings("ignore")
 
 from sklearn.ensemble import (
-    HistGradientBoostingClassifier, RandomForestClassifier,
-    ExtraTreesClassifier, VotingClassifier,
+    HistGradientBoostingClassifier, HistGradientBoostingRegressor,
+    RandomForestClassifier, ExtraTreesClassifier, VotingClassifier,
 )
 from sklearn.linear_model import LogisticRegression
 from sklearn.preprocessing import StandardScaler
@@ -503,6 +503,16 @@ def run_v2(tick_path: Path, output_dir: Path):
     print(f"   eligible: train-period={elig_train_period} val={elig_val} test={elig_test}")
 
     Xtr = train_sel[feature_cols].fillna(0).to_numpy(float)
+
+    # ---- Predicted move-size model: causal features -> |move| in bps ----
+    # Direction is only predictable where the horizon move is large enough;
+    # gating strategies on predicted |move| selects those rows ex-ante.
+    move_bps_tr = train_sel["price_move"].abs() / train_sel["entry_price"] * 1e4
+    mag_model = HistGradientBoostingRegressor(
+        max_iter=200, max_depth=6, learning_rate=0.05,
+        min_samples_leaf=20, l2_regularization=0.1, random_state=RNG,
+    )
+    mag_model.fit(Xtr, move_bps_tr.to_numpy(float))
     ytr_dir = (train_sel["target_direction"] == 1).astype(int).to_numpy()
     tr_flat = train_sel["flat"].to_numpy(bool)
     # binary model trains on directional rows only
@@ -596,6 +606,9 @@ def run_v2(tick_path: Path, output_dir: Path):
 
     print("\n8. Predicting validation period...")
     val = predict_frame(val_sel)
+    val["pmag_bps"] = mag_model.predict(
+        val_sel[feature_cols].fillna(0).to_numpy(float)
+    )
     print("\n9. Strategy search on VALIDATION only...")
 
     def eval_mask(vdf, mask, elig):
@@ -659,6 +672,15 @@ def run_v2(tick_path: Path, output_dir: Path):
             thr = score.quantile(1 - f)
             add(f"{score_name}_{f:.3f}", score >= thr)
 
+    # Move-size-gated strategies: trade only when predicted |move| (bps)
+    # is large enough for direction to be predictable.
+    for q in (1.0, 2.0, 4.0, 8.0, 16.0):
+        for t in np.arange(0.35, 0.80, 0.05):
+            add(f"pmag{q}_{t:.2f}",
+                (val["meta_conf"] >= t) & (val["pmag_bps"] >= q))
+            add(f"pmagdir{q}_{t:.2f}",
+                (val["conf_dir"] >= t) & (val["pmag_bps"] >= q))
+
     sdf = pd.DataFrame(strategies)
     # Max-coverage-at-70%DA variant: maximize coverage subject to a
     # validation DA floor of 62.0 (val->test gap ~+7-8pts keeps test >=70%).
@@ -674,6 +696,12 @@ def run_v2(tick_path: Path, output_dir: Path):
 
     # Parse strategy -> mask function applied to any df
     def make_mask(df_in, name):
+        if name.startswith("pmag"):
+            head, ts = name.split("_")
+            q = float(head.replace("pmag", "").replace("dir", ""))
+            t = float(ts)
+            base = df_in["conf_dir"] if "dir" in head else df_in["meta_conf"]
+            return (base >= t) & (df_in["pmag_bps"] >= q)
         t = float(name.split("_")[-1])
         if name.startswith("meta_agree"):
             k = float(name.split("_")[1].replace("agree", ""))
@@ -808,6 +836,15 @@ def run_v2(tick_path: Path, output_dir: Path):
     test["model_agree"] = agree_t
     test["meta_conf"] = meta_t
     test["engine_agree"] = (test["prediction"] == dir_t).astype(float)
+
+    # Magnitude model refit on all pre-test data for the frozen test mask
+    move_bps_all = alltrain["price_move"].abs() / alltrain["entry_price"] * 1e4
+    mag_model_f = HistGradientBoostingRegressor(
+        max_iter=200, max_depth=6, learning_rate=0.05,
+        min_samples_leaf=20, l2_regularization=0.1, random_state=RNG,
+    )
+    mag_model_f.fit(Xall, move_bps_all.to_numpy(float))
+    test["pmag_bps"] = mag_model_f.predict(Xt)
 
     mask = make_mask(test, best["strategy"])
     test["final_prediction"] = np.where(mask, test["model_dir"], 0)

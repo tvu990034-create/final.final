@@ -13,8 +13,11 @@ sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 sys.path.insert(0, str(Path(__file__).parent))
 
 os.environ["HORIZON_S"] = "60"
-os.environ["VAL_DA_MIN"] = "68"
-os.environ["VAL_COV_MIN"] = "0.05"
+os.environ.setdefault("VAL_DA_MIN", "68")
+os.environ.setdefault("VAL_COV_MIN", "0.05")
+os.environ.setdefault("SELECT", "cov")
+os.environ.setdefault("EXTRA_SEEDS", "1")
+os.environ.setdefault("SAMPLE_WEIGHT", "1")
 
 from run_horizon_v15 import run_v2  # noqa: E402
 

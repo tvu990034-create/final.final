@@ -243,7 +243,7 @@ def build_multiwindow_features(decisions, ticks):
 
 
 def make_models():
-    return {
+    models = {
         "lgbm": LGBMClassifier(
             n_estimators=300, learning_rate=0.05, num_leaves=31,
             min_child_samples=20, subsample=0.8, colsample_bytree=0.8,
@@ -301,6 +301,25 @@ def make_models():
             n_jobs=-1,
         ),
     }
+    # EXTRA_SEEDS=1 adds more random-state variants — variance reduction
+    # for the probability ensemble at negligible cost.
+    if os.environ.get("EXTRA_SEEDS", "0") == "1":
+        for s in (13, 99):
+            models[f"lgbm_s{s}"] = LGBMClassifier(
+                n_estimators=300, learning_rate=0.05, num_leaves=31,
+                min_child_samples=20, subsample=0.8, colsample_bytree=0.8,
+                random_state=s, verbose=-1,
+            )
+            models[f"xgb_s{s}"] = XGBClassifier(
+                n_estimators=300, learning_rate=0.05, max_depth=6,
+                subsample=0.8, colsample_bytree=0.8, random_state=s,
+                eval_metric="logloss",
+            )
+            models[f"hgb_s{s}"] = HistGradientBoostingClassifier(
+                max_iter=300, max_depth=6, learning_rate=0.05,
+                min_samples_leaf=10, l2_regularization=0.1, random_state=s,
+            )
+    return models
 
 
 def make_meta_models():
@@ -332,12 +351,13 @@ def predict_meta(models, X):
     )
 
 
-def fit_all(models, X, y, scaler=None):
+def fit_all(models, X, y, scaler=None, sw=None):
     for name, m in models.items():
-        if name == "lr":
-            m.fit(scaler.transform(X), y)
+        Xin = scaler.transform(X) if name == "lr" else X
+        if sw is not None:
+            m.fit(Xin, y, sample_weight=sw)
         else:
-            m.fit(X, y)
+            m.fit(Xin, y)
     return models
 
 
@@ -639,6 +659,16 @@ def run_v2(tick_path: Path, output_dir: Path):
     keep = ~tr_flat
     Xtr_d, ytr_d = Xtr[keep], ytr_dir[keep]
 
+    # SAMPLE_WEIGHT=1: weight directional rows by relative |move| —
+    # meaningful moves count more than near-flat noise.
+    def move_weights(df_in, keep_mask):
+        mb = (df_in["price_move"].abs() / df_in["entry_price"] * 1e4).to_numpy(float)
+        med = float(np.median(mb[keep_mask])) or 1.0
+        return np.clip(1.0 + mb[keep_mask] / med, 0.5, 3.0)
+
+    sw_tr = (move_weights(train_sel, keep)
+             if os.environ.get("SAMPLE_WEIGHT", "0") == "1" else None)
+
     print("\n6. Out-of-fold predictions on train (for meta-model)...")
     models_tmp = make_models()
     scaler_tmp = StandardScaler().fit(Xtr_d)
@@ -650,7 +680,10 @@ def run_v2(tick_path: Path, output_dir: Path):
             mm = copy.deepcopy(m)
             Xin_tr = scaler_tmp.transform(Xtr_d[tr_idx]) if name == "lr" else Xtr_d[tr_idx]
             Xin_va = scaler_tmp.transform(Xtr_d[va_idx]) if name == "lr" else Xtr_d[va_idx]
-            mm.fit(Xin_tr, ytr_d[tr_idx])
+            if sw_tr is not None:
+                mm.fit(Xin_tr, ytr_d[tr_idx], sample_weight=sw_tr[tr_idx])
+            else:
+                mm.fit(Xin_tr, ytr_d[tr_idx])
             oof_probs[mi, va_idx] = mm.predict_proba(Xin_va)[:, 1]
     oof = oof_probs.mean(axis=0)
     oof_dir = np.where(oof >= 0.5, 1, -1)
@@ -666,7 +699,7 @@ def run_v2(tick_path: Path, output_dir: Path):
     # fit on all directional rows to produce stack features.
     base_models = make_models()
     base_scaler = StandardScaler().fit(Xtr_d)
-    fit_all(base_models, Xtr_d, ytr_d, base_scaler)
+    fit_all(base_models, Xtr_d, ytr_d, base_scaler, sw=sw_tr)
     p_base, prob_base, per_base = predict_probs(base_models, Xtr, base_scaler)
     dir_base = np.where(p_base >= 0.5, 1, -1)
     agree_base = np.zeros(len(train_sel))
@@ -699,7 +732,7 @@ def run_v2(tick_path: Path, output_dir: Path):
     print("\n7. Training final models on train split...")
     models = make_models()
     scaler = StandardScaler().fit(Xtr_d)
-    fit_all(models, Xtr_d, ytr_d, scaler)
+    fit_all(models, Xtr_d, ytr_d, scaler, sw=sw_tr)
 
     meta = fit_meta(make_meta_models(), meta_X, meta_y)
 
@@ -828,14 +861,32 @@ def run_v2(tick_path: Path, output_dir: Path):
         add(f"invretm_{t:.2f}", (val["meta_conf"] >= t) & val_bigmove, flip=True)
         add(f"ret_{t:.2f}", (val["conf_dir"] >= t) & val_bigmove)
         add(f"retm_{t:.2f}", (val["meta_conf"] >= t) & val_bigmove)
+    # 3-way combos: confidence x agreement x move-size
+    for t in (0.50, 0.60):
+        add(f"tri_{t:.2f}",
+            (val["meta_conf"] >= t) & (val["model_agree"] >= 0.8)
+            & (val["pmag_bps"] >= 2.0))
+        add(f"tri2_{t:.2f}",
+            (val["meta_conf"] >= t) & (val["engine_agree"] == 1)
+            & (val["pmag_bps"] >= 2.0))
 
     sdf = pd.DataFrame(strategies)
     # Max-coverage-at-70%DA variant: maximize coverage subject to a
     # validation DA floor of 62.0 (val->test gap ~+7-8pts keeps test >=70%).
     VAL_DA_MIN = float(os.environ.get("VAL_DA_MIN", "63"))
     VAL_COV_MIN = float(os.environ.get("VAL_COV_MIN", "0.40"))
+    SELECT = os.environ.get("SELECT", "cov")  # cov | da | prod
     valid = sdf[(sdf.da >= VAL_DA_MIN) & (sdf.coverage >= VAL_COV_MIN)]
-    if len(valid):
+    if SELECT == "prod":
+        # maximize DA x coverage product (balanced operating point)
+        pool = sdf[sdf.coverage >= VAL_COV_MIN]
+        best = (pool.loc[(pool.da * pool.coverage).idxmax()]
+                if len(pool) else sdf.loc[sdf.coverage.idxmax()])
+    elif SELECT == "da":
+        pool = sdf[sdf.coverage >= VAL_COV_MIN]
+        best = (pool.loc[pool.da.idxmax()]
+                if len(pool) else sdf.loc[sdf.coverage.idxmax()])
+    elif len(valid):
         best = valid.loc[valid.coverage.idxmax()]
     else:
         valid2 = sdf[sdf.coverage >= VAL_COV_MIN]
@@ -865,6 +916,16 @@ def run_v2(tick_path: Path, output_dir: Path):
             t2 = float(name.split("_")[-1])
             return ((df_in["conf_dir"] >= t2)
                     & (df_in["w120_ret_bps"].abs() >= ret120_med))
+        if name.startswith("tri2_"):
+            t2 = float(name.split("_")[-1])
+            return ((df_in["meta_conf"] >= t2)
+                    & (df_in["engine_agree"] == 1)
+                    & (df_in["pmag_bps"] >= 2.0))
+        if name.startswith("tri_"):
+            t2 = float(name.split("_")[-1])
+            return ((df_in["meta_conf"] >= t2)
+                    & (df_in["model_agree"] >= 0.8)
+                    & (df_in["pmag_bps"] >= 2.0))
         t = float(name.split("_")[-1])
         if name.startswith("meta_agree"):
             k = float(name.split("_")[1].replace("agree", ""))
@@ -922,10 +983,12 @@ def run_v2(tick_path: Path, output_dir: Path):
     yall_dir = (alltrain["target_direction"] == 1).astype(int).to_numpy()
     keep_all = ~alltrain["flat"].to_numpy(bool)
     Xall_d, yall_d = Xall[keep_all], yall_dir[keep_all]
+    sw_all = (move_weights(alltrain, keep_all)
+              if os.environ.get("SAMPLE_WEIGHT", "0") == "1" else None)
 
     models_f = make_models()
     scaler_f = StandardScaler().fit(Xall_d)
-    fit_all(models_f, Xall_d, yall_d, scaler_f)
+    fit_all(models_f, Xall_d, yall_d, scaler_f, sw=sw_all)
 
     # meta-model on all-train OOF (stacked)
     models_oof = make_models()
@@ -937,7 +1000,10 @@ def run_v2(tick_path: Path, output_dir: Path):
             mm = copy.deepcopy(m)
             Xin_tr = scaler_oof.transform(Xall_d[tr_idx]) if name == "lr" else Xall_d[tr_idx]
             Xin_va = scaler_oof.transform(Xall_d[va_idx]) if name == "lr" else Xall_d[va_idx]
-            mm.fit(Xin_tr, yall_d[tr_idx])
+            if sw_all is not None:
+                mm.fit(Xin_tr, yall_d[tr_idx], sample_weight=sw_all[tr_idx])
+            else:
+                mm.fit(Xin_tr, yall_d[tr_idx])
             oof2_probs[mi, va_idx] = mm.predict_proba(Xin_va)[:, 1]
     oof2 = oof2_probs.mean(axis=0)
     oof2_dir = np.where(oof2 >= 0.5, 1, -1)
@@ -951,7 +1017,7 @@ def run_v2(tick_path: Path, output_dir: Path):
 
     base_models_f = make_models()
     base_scaler_f = StandardScaler().fit(Xall_d)
-    fit_all(base_models_f, Xall_d, yall_d, base_scaler_f)
+    fit_all(base_models_f, Xall_d, yall_d, base_scaler_f, sw=sw_all)
     p_base_f, prob_base_f, per_base_f = predict_probs(base_models_f, Xall, base_scaler_f)
     dir_base_f = np.where(p_base_f >= 0.5, 1, -1)
     agree_base_f = np.zeros(len(alltrain))

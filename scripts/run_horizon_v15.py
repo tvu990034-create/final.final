@@ -67,6 +67,12 @@ if os.environ.get("REGIME_FEATURES", "0") == "1":
     OUT_PREFIX += "RG"
 if os.environ.get("BAR1M", "0") == "1":
     OUT_PREFIX += "M1"
+# DENSE_GRID_S=N places a decision every N seconds inside each 5m bar
+# (N=60 -> ~5x rows). Engine signal is the last COMPLETED bar's signal,
+# mapped causally via merge_asof — same convention as bar features.
+DENSE_GRID_S = float(os.environ.get("DENSE_GRID_S", "0"))
+if DENSE_GRID_S > 0:
+    OUT_PREFIX += f"D{int(DENSE_GRID_S)}"
 XTRA_FEATURES = os.environ.get("XTRA_FEATURES", "0") == "1"
 if XTRA_FEATURES:
     OUT_PREFIX += "X"
@@ -394,17 +400,50 @@ def run_v2(tick_path: Path, output_dir: Path):
     bar_ts = pd.to_datetime(bars["timestamp"], errors="coerce", utc=True)
     oos = bar_ts.dt.year.to_numpy() >= 2020
     decision_time = bar_ts + pd.Timedelta(minutes=5)
-    decisions = pd.DataFrame({
-        "entry_id": np.flatnonzero(oos).astype(np.int64),
-        "decision_time": decision_time[oos],
-    })
-    decisions["local_time"] = decisions.decision_time.dt.tz_convert(TICK_TZ)
-    decisions["year"] = decisions.local_time.dt.strftime("%Y")
 
     print("\n2. Engine predictions (frozen)...")
     predictions = hybrid_misaligned_bb2_vol2_signal(labeled).to_numpy(dtype=float)
-    decisions["prediction"] = predictions[oos]
-    decisions = decisions[decisions["prediction"].isin([-1, 1])].copy()
+    if DENSE_GRID_S > 0:
+        # Dense decision grid: every DENSE_GRID_S seconds within each 5m
+        # bar. Restricted to the tick-covered era so feature building does
+        # not waste time on undeliverable historical decisions.
+        n_off = max(1, int(round(300 / DENSE_GRID_S)))
+        offs = np.arange(n_off - 1, -1, -1) * DENSE_GRID_S
+        base_close = decision_time[oos]
+        close_ns = base_close.to_numpy(dtype="datetime64[ns]").astype(np.int64)
+        grid = (close_ns[:, None]
+                - offs[None, :] * 1_000_000_000).ravel()
+        dtime = pd.to_datetime(grid, utc=True)
+        sig_df = pd.DataFrame({
+            "bar_close_utc": pd.to_datetime(close_ns, utc=True),
+            "bar_pred": predictions[oos],
+        })
+        dec_dense = pd.DataFrame({"decision_time_utc": dtime})
+        dec_dense = dec_dense.sort_values("decision_time_utc")
+        dec_dense = pd.merge_asof(
+            dec_dense, sig_df, left_on="decision_time_utc",
+            right_on="bar_close_utc", direction="backward",
+        )
+        dense_start = pd.Timestamp(
+            os.environ.get("DENSE_START", "2025-09-01"), tz="UTC")
+        dec_dense = dec_dense[dec_dense["decision_time_utc"] >= dense_start]
+        dec_dense = dec_dense.drop_duplicates("decision_time_utc")
+        dec_dense["entry_id"] = np.arange(len(dec_dense), dtype=np.int64)
+        dec_dense["prediction"] = dec_dense["bar_pred"].fillna(0.0)
+        decisions = dec_dense[["entry_id", "decision_time_utc", "prediction"]].copy()
+        decisions = decisions[decisions["prediction"].isin([-1, 1])].copy()
+        decisions = decisions.sort_values("decision_time_utc").reset_index(drop=True)
+        decisions["entry_id"] = np.arange(len(decisions), dtype=np.int64)
+        decisions = decisions.rename(columns={"decision_time_utc": "decision_time"})
+    else:
+        decisions = pd.DataFrame({
+            "entry_id": np.flatnonzero(oos).astype(np.int64),
+            "decision_time": decision_time[oos],
+        })
+        decisions["prediction"] = predictions[oos]
+        decisions = decisions[decisions["prediction"].isin([-1, 1])].copy()
+    decisions["local_time"] = decisions.decision_time.dt.tz_convert(TICK_TZ)
+    decisions["year"] = decisions.local_time.dt.strftime("%Y")
     print(f"   Decisions with engine signal: {len(decisions):,}")
 
     print("\n3. Loading tick data...")

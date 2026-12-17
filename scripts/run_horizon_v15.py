@@ -63,6 +63,8 @@ if LONG_FEATURES:
     WINDOWS_S = sorted(set(WINDOWS_S) | _extra)
     MAX_LOOKBACK_NS = max(MAX_LOOKBACK_NS, int(2 * HORIZON_NS))
     OUT_PREFIX += "LF"
+if os.environ.get("REGIME_FEATURES", "0") == "1":
+    OUT_PREFIX += "RG"
 
 
 def build_multiwindow_features(decisions, ticks):
@@ -438,6 +440,18 @@ def run_v2(tick_path: Path, output_dir: Path):
         "eng_mom10": eng_mom10,
     }).sort_values("bar_close_utc")
 
+    if os.environ.get("REGIME_FEATURES", "0") == "1":
+        # Trendiness regime features (Kaufman efficiency ratio): |net move|
+        # / sum |bar moves| over 3/6/12 bars (15/30/60 min). ~1 = clean trend,
+        # ~0 = chop. Causal: only completed bars.
+        absret = ret1.abs()
+        for n, tag in ((3, "er3"), (6, "er6"), (12, "er12")):
+            net = (cb - cb.shift(n)).abs()
+            path = absret.rolling(n, min_periods=1).sum()
+            barfeat[f"bar_{tag}"] = net / (path + 1e-12)
+        # Volatility-of-volatility: dispersion of |returns| — regime instability
+        barfeat["bar_vol_of_vol"] = absret.rolling(20).std() / (absret.rolling(60).mean() + 1e-12)
+
     dec_b = decisions[["entry_id", "decision_time"]].copy()
     dec_b["decision_time_utc"] = pd.to_datetime(dec_b["decision_time"], utc=True)
     dec_b = dec_b.sort_values("decision_time_utc")
@@ -448,7 +462,10 @@ def run_v2(tick_path: Path, output_dir: Path):
        "bar_vol5", "bar_vol20", "bar_vol60", "bar_vol_ratio",
        "bar_pos", "bar_day_pos", "bar_gap", "bar_mom12",
        "eng_base", "eng_bb_z", "eng_vol_z", "eng_trigger",
-       "eng_int16", "eng_mom10"]]
+       "eng_int16", "eng_mom10"] + (
+        ["bar_er3", "bar_er6", "bar_er12", "bar_vol_of_vol"]
+        if os.environ.get("REGIME_FEATURES", "0") == "1" else []
+    )]
     df = df.merge(bar_map, on="entry_id", how="left")
     feature_cols = [c for c in df.columns if c.startswith("w") or c.startswith("bar_") or c.startswith("eng_") or c in {
         "minute_of_day", "hour_of_day", "day_of_week", "is_morning",

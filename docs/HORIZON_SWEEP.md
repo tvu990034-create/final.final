@@ -27,9 +27,30 @@ causal lookback to 2×H.
 | 300s (5m) | **55.27** | 47.65 | 53.19 | +LONG_FEATURES |
 | 900s (15m) | 53.56 | 45.34 | 52.32 | base |
 | 900s (15m) | — | — | — | +LONG_FEATURES **OOM/crash** (30-min lookback × 44k decisions exceeded RAM; ~12h runtime) |
+| 300s (5m) | 54.11 | 50.03 | 53.95 | +LONG_FEATURES+REGIME |
+| 900s (15m) | **56.03** | 45.34 | 52.91 | +LONG_FEATURES+REGIME |
+| 5s | 64.31 | 56.08 | 61.72 | +REGIME |
+| 15s | 59.98 | 48.23 | 57.27 | +REGIME |
+| 30s | 54.58 | 47.31 | 53.36 | +REGIME |
+| 60s | 53.47 | 45.00 | 52.56 | +REGIME |
 
-Artifacts: `test_data/reports/HORIZON{5,15,30,60,300,900}_*` and
-`HORIZON{60,300}LF_*` (ledger / val strategies / summary CSVs).
+Artifacts: `test_data/reports/HORIZON{5,15,30,60,300,900}_*`,
+`HORIZON{60,300}LF_*`, `HORIZON{5,15,30,60}RG_*`,
+`HORIZON{300,900}LFRG_*` (ledger / val strategies / summary CSVs).
+
+## Best result per horizon (all variants)
+
+| Horizon | Best DA % | Best coverage % | Variant |
+|---------|-----------|-----------------|---------|
+| 1s | 70.02 | 56.19 | v15 canonical |
+| 5s | 64.92 | 58.26 | base |
+| 15s | 59.98 | 48.23 | +REGIME |
+| 30s | 54.58 | 47.31 | +REGIME |
+| 60s | 53.92 | 47.11 | base/+LF |
+| 300s | 55.27 | 47.65 | +LF |
+| 900s | 56.03 | 45.34 | +LF+REGIME |
+
+No configuration approaches the 1s result; the gap is ~14pt at best.
 
 ## Findings
 
@@ -43,10 +64,17 @@ Artifacts: `test_data/reports/HORIZON{5,15,30,60,300,900}_*` and
    coverage; identical at 60s; infeasible at 900s (resource limit).
    Feature timescale matching is not the bottleneck — there is no
    learnable signal at these horizons on tick+5m-bar data.
-4. **Conclusion**: 1s is the only horizon where this pipeline produces a
+4. **LONG_FEATURES + REGIME features** (Kaufman efficiency ratio
+   bar_er3/6/12 + vol-of-vol, `REGIME_FEATURES=1`): best long-horizon
+   results are 56.03% DA (900s) and 55.27% DA (300s) — still ~14pt below
+   the 1s canonical and far below usable. Regime gating does not create
+   signal that isn't there.
+5. **Conclusion**: 1s is the only horizon where this pipeline produces a
    usable directional edge. Longer-horizon VN30F prediction needs
    different information (e.g., order-book imbalance, cross-asset
-   leads) — not more of the same features.
+   leads) — not more of the same features. Prior art agrees: the
+   vnindex 5m audit found no individual-equation edge (best WR+ ~49%)
+   and attributed its ~60% ML result to overfitting.
 
 ## Reproduce
 

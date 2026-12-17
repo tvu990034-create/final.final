@@ -67,6 +67,21 @@ if os.environ.get("REGIME_FEATURES", "0") == "1":
     OUT_PREFIX += "RG"
 if os.environ.get("BAR1M", "0") == "1":
     OUT_PREFIX += "M1"
+XTRA_FEATURES = os.environ.get("XTRA_FEATURES", "0") == "1"
+if XTRA_FEATURES:
+    OUT_PREFIX += "X"
+
+# TICK_WINDOWS=300,600,1200 extends causal tick lookback beyond the
+# default 120s — medium-term trend/mean-reversion context.
+_extra_win = os.environ.get("TICK_WINDOWS", "")
+if _extra_win:
+    for _w in _extra_win.split(","):
+        _w = int(_w)
+        if _w not in WINDOWS_S:
+            WINDOWS_S.append(_w)
+    WINDOWS_S.sort()
+    MAX_LOOKBACK_NS = max(MAX_LOOKBACK_NS, max(WINDOWS_S) * 1_000_000_000 + 5_000_000_000)
+    OUT_PREFIX += "W"
 
 
 def build_multiwindow_features(decisions, ticks):
@@ -187,6 +202,40 @@ def build_multiwindow_features(decisions, ticks):
                 feats[pre + "last3_dir"] = 0.0
                 feats[pre + "streak"] = 0.0
                 feats[pre + "reversal"] = 0.0
+
+            if XTRA_FEATURES and nw > 3:
+                # VWAP deviation: distance of last price from window VWAP —
+                # mean-reversion signal, most relevant at ~60s horizons.
+                vwap_sum = float(np.sum(vw))
+                if vwap_sum > 0:
+                    vwap_w = float(np.sum(pw * vw) / vwap_sum)
+                    feats[pre + "vwap_dev_bps"] = (pw[-1] - vwap_w) / base * 1e4
+                    half = nw // 2
+                    v1 = float(np.sum(pw[:half] * vw[:half])
+                               / (np.sum(vw[:half]) + 1e-12))
+                    v2 = float(np.sum(pw[half:] * vw[half:])
+                               / (np.sum(vw[half:]) + 1e-12))
+                    feats[pre + "vwap_slope_bps"] = (v2 - v1) / base * 1e4
+                else:
+                    feats[pre + "vwap_dev_bps"] = 0.0
+                    feats[pre + "vwap_slope_bps"] = 0.0
+                # Large-trade signed imbalance: top-decile size trades only —
+                # institutional footprint vs noise trades.
+                thr_q = np.quantile(dv, 0.9)
+                big = dv >= thr_q
+                if np.sum(big) > 0:
+                    feats[pre + "big_imb"] = float(
+                        np.sum(dv[big] * np.sign(dp[big]))
+                        / (np.sum(dv[big]) + 1e-12)
+                    )
+                else:
+                    feats[pre + "big_imb"] = 0.0
+                # Price extension z-score within window
+                sd_p = float(np.std(pw))
+                feats[pre + "px_z"] = (
+                    float((pw[-1] - np.mean(pw)) / (sd_p + 1e-12))
+                    if sd_p > 0 else 0.0
+                )
 
         rows.append(feats)
 

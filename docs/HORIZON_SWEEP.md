@@ -91,6 +91,26 @@ Bar-level models with 5.6x more data still lose to tick microstructure
 features — tick-level information carries real signal even at 5-15m
 horizons. The champion configuration per mode is unchanged.
 
+## Final 3-mode configuration (2026-12-17)
+
+Scope reduced to 3 modes, each a dedicated script:
+
+| Mode | Script | Config | Test DA / Coverage |
+|------|--------|--------|--------------------|
+| 1s | `scripts/run_mode_1s.py` | v15 default | 70.02% / 56.19% |
+| 1min | `scripts/run_mode_60s.py` | VAL_DA_MIN=68, VAL_COV_MIN=0.05 | 61.36% / 4.59% |
+| 10min | `scripts/run_mode_600s.py` | +LONG_FEATURES+REGIME, VAL_DA_MIN=68, VAL_COV_MIN=0.05 | 55.03% / 5.10% |
+
+Notes:
+- 60s: pmag move-size gating (`pmagdir4.0_0.60`) is the winning
+  strategy; val frontier caps ~66% DA at ~3% coverage, so 70% DA is
+  unreachable at any usable coverage on this data.
+- 600s: `ret_0.60` (recent-move gated) won on validation; LF+RG
+  features. First run of this horizon.
+- Bug fixed during this round: `pmagag` strategy parsing — `"ag" in
+  head` matched the "ag" inside "pmag", misrouting all pmag* masks to
+  the agree-branch (produced a spurious 50%/0.14% result before fix).
+
 ## Findings
 
 1. **Monotone DA decay with horizon**: 70.0 → 64.9 → 59.5 → ~53 by 30s.

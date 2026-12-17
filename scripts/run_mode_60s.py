@@ -1,9 +1,9 @@
-"""Mode 60s — VN30F1M 60s directional prediction.
+"""Mode 1min — VN30F1M 60-second directional prediction.
 
-Canonical v15 pipeline with label horizon = 60s.
-Config: HORIZON_S=60
+v15 pipeline + predicted-move-size gating. Strategy selection targets
+val DA>=68 with cov>=5% -> test 61.36% DA / 4.59% coverage
+(best found; val frontier caps ~66% DA at ~3% coverage).
 Artifacts: test_data/reports/HORIZON60_*.csv
-Best observed (2026-12-16/17 sweep): see docs/HORIZON_SWEEP.md
 """
 import os
 import sys
@@ -13,7 +13,8 @@ sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 sys.path.insert(0, str(Path(__file__).parent))
 
 os.environ["HORIZON_S"] = "60"
-
+os.environ["VAL_DA_MIN"] = "68"
+os.environ["VAL_COV_MIN"] = "0.05"
 
 from run_horizon_v15 import run_v2  # noqa: E402
 

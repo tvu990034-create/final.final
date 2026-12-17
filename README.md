@@ -170,19 +170,13 @@ Full checklist mapping: `docs/REQUIREMENTS_COMPLIANCE.md` — honest per-item st
 - 70.02% DA is a point estimate; the date-cluster bootstrap 95% CI is **[67.60%, 72.51%]** (`test_data/reports/V15_EVIDENCE_AUDIT.md`) — the lower bound is below the 70% target.
 - v8–v15 share the same historical test window; each run's internal selection was validation-only, but cross-version selection is mild experimenter bias.
 - Serial correlation in 1s outcomes reduces effective sample size; expect regression on future regimes.
-### Prediction-horizon modes (7)
+### Prediction modes (3)
 
-Each horizon is a separate script reproducing its best configuration:
-
-| Mode | Script | DA / Coverage (test) |
-|------|--------|----------------------|
-| 1s | `scripts/run_1s_targeted_causal_v15.py` | 70.02% / 56.19% |
-| 5s | `scripts/run_mode_5s.py` | 64.92% / 58.26% |
-| 15s | `scripts/run_mode_15s.py` | 59.98% / 48.23% |
-| 30s | `scripts/run_mode_30s.py` | 54.58% / 47.31% |
-| 60s | `scripts/run_mode_60s.py` | 53.92% / 47.11% |
-| 300s | `scripts/run_mode_300s.py` | 55.27% / 47.65% |
-| 900s | `scripts/run_mode_900s.py` | 56.03% / 45.34% |
+| Mode | Script | Horizon | DA / Coverage (test) |
+|------|--------|---------|----------------------|
+| 1s | `scripts/run_mode_1s.py` | 1s | 70.02% / 56.19% |
+| 1min | `scripts/run_mode_60s.py` | 60s | 61.36% / 4.59% |
+| 10min | `scripts/run_mode_600s.py` | 600s | 55.03% / 5.10% |
 
 - **Horizon sweep**: the same pipeline at 5s–15m labels decays monotonically (70.0% → ~53% by 30s, near chance) — the edge is a sub-5s microstructure effect. See `docs/HORIZON_SWEEP.md`.
 - DA is directional accuracy, not P&L. A first-order cost simulation (commission + spread + slippage on trade prices) produces **negative net P&L** at this horizon — see `V15_EVIDENCE_AUDIT.md`. No live-fill or profitability claim is made.

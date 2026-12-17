@@ -676,8 +676,13 @@ def run_v2(tick_path: Path, output_dir: Path):
 
     strategies = []
 
-    def add(name, mask):
+    def add(name, mask, flip=False):
         r = eval_mask(val, mask, elig_val)
+        if r["directional"] > 0 and flip:
+            sub = val[mask].copy()
+            sub["model_dir"] = -sub["model_dir"]
+            da2, corr2, ndir2 = direction_metrics(sub)
+            r.update({"da": da2, "correct": corr2, "directional": ndir2})
         if r["directional"] > 0:
             strategies.append({"strategy": name, **r})
 
@@ -730,34 +735,72 @@ def run_v2(tick_path: Path, output_dir: Path):
 
     # Move-size-gated strategies: trade only when predicted |move| (bps)
     # is large enough for direction to be predictable.
-    for q in (1.0, 2.0, 4.0, 8.0, 16.0):
-        for t in np.arange(0.35, 0.80, 0.05):
+    for q in (1.0, 2.0, 3.0, 4.0, 6.0, 8.0, 12.0, 16.0):
+        for t in np.arange(0.35, 0.85, 0.05):
             add(f"pmag{q}_{t:.2f}",
                 (val["meta_conf"] >= t) & (val["pmag_bps"] >= q))
             add(f"pmagdir{q}_{t:.2f}",
                 (val["conf_dir"] >= t) & (val["pmag_bps"] >= q))
+    for q in (2.0, 4.0, 8.0):
+        for t in (0.45, 0.55, 0.65):
+            add(f"pmagag{q}_{t:.2f}",
+                (val["meta_conf"] >= t) & (val["model_agree"] >= 0.8)
+                & (val["pmag_bps"] >= q))
+    # Reversal strategies: at ~60s large predicted moves tend to revert
+    # (deadband analysis showed DA ~45% on big movers). Flip direction
+    # on high-pmag high-confidence rows; "inv" prefix marks the flip.
+    for q in (4.0, 8.0):
+        for t in (0.45, 0.50, 0.55, 0.60, 0.65):
+            add(f"invpmag{q}_{t:.2f}",
+                (val["meta_conf"] >= t) & (val["pmag_bps"] >= q), flip=True)
+            add(f"invpmagdir{q}_{t:.2f}",
+                (val["conf_dir"] >= t) & (val["pmag_bps"] >= q), flip=True)
+    # Reversal on ACTUAL recent move: at ~60s large recent moves revert.
+    # Gate on |w120_ret_bps| above train median, flip model direction.
+    ret120_med = float(np.nanmedian(train_sel["w120_ret_bps"].abs()))
+    val_bigmove = val["w120_ret_bps"].abs() >= ret120_med
+    for t in np.arange(0.45, 0.75, 0.05):
+        add(f"invret_{t:.2f}", (val["conf_dir"] >= t) & val_bigmove, flip=True)
+        add(f"invretm_{t:.2f}", (val["meta_conf"] >= t) & val_bigmove, flip=True)
+        add(f"ret_{t:.2f}", (val["conf_dir"] >= t) & val_bigmove)
+        add(f"retm_{t:.2f}", (val["meta_conf"] >= t) & val_bigmove)
 
     sdf = pd.DataFrame(strategies)
     # Max-coverage-at-70%DA variant: maximize coverage subject to a
     # validation DA floor of 62.0 (val->test gap ~+7-8pts keeps test >=70%).
-    VAL_DA_MIN = 63.0
-    valid = sdf[(sdf.da >= VAL_DA_MIN) & (sdf.coverage >= 0.40)]
+    VAL_DA_MIN = float(os.environ.get("VAL_DA_MIN", "63"))
+    VAL_COV_MIN = float(os.environ.get("VAL_COV_MIN", "0.40"))
+    valid = sdf[(sdf.da >= VAL_DA_MIN) & (sdf.coverage >= VAL_COV_MIN)]
     if len(valid):
         best = valid.loc[valid.coverage.idxmax()]
     else:
-        valid2 = sdf[sdf.coverage >= 0.40]
+        valid2 = sdf[sdf.coverage >= VAL_COV_MIN]
         best = valid2.loc[valid2.da.idxmax()] if len(valid2) else sdf.loc[sdf.coverage.idxmax()]
     print(f"\n   BEST VAL STRATEGY: {best['strategy']}  "
           f"DA={best['da']:.2f}%  cov={best['coverage']:.2%}  n={int(best['n_pred'])}")
 
     # Parse strategy -> mask function applied to any df
     def make_mask(df_in, name):
+        if name.startswith("inv"):
+            name = name[3:]
         if name.startswith("pmag"):
             head, ts = name.split("_")
-            q = float(head.replace("pmag", "").replace("dir", ""))
+            q = float(head.replace("pmag", "").replace("dir", "").replace("ag", ""))
             t = float(ts)
+            if head.startswith("pmagag"):
+                return ((df_in["meta_conf"] >= t)
+                        & (df_in["model_agree"] >= 0.8)
+                        & (df_in["pmag_bps"] >= q))
             base = df_in["conf_dir"] if "dir" in head else df_in["meta_conf"]
             return (base >= t) & (df_in["pmag_bps"] >= q)
+        if name.startswith("invretm_") or name.startswith("retm_"):
+            t2 = float(name.split("_")[-1])
+            return ((df_in["meta_conf"] >= t2)
+                    & (df_in["w120_ret_bps"].abs() >= ret120_med))
+        if name.startswith("invret_") or name.startswith("ret_"):
+            t2 = float(name.split("_")[-1])
+            return ((df_in["conf_dir"] >= t2)
+                    & (df_in["w120_ret_bps"].abs() >= ret120_med))
         t = float(name.split("_")[-1])
         if name.startswith("meta_agree"):
             k = float(name.split("_")[1].replace("agree", ""))
@@ -903,6 +946,8 @@ def run_v2(tick_path: Path, output_dir: Path):
     test["pmag_bps"] = mag_model_f.predict(Xt)
 
     mask = make_mask(test, best["strategy"])
+    if best["strategy"].startswith("inv"):
+        test.loc[mask, "model_dir"] = -test.loc[mask, "model_dir"]
     test["final_prediction"] = np.where(mask, test["model_dir"], 0)
     test["final_correct"] = (
         (test["final_prediction"] == test["target_direction"])

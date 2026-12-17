@@ -170,6 +170,7 @@ Full checklist mapping: `docs/REQUIREMENTS_COMPLIANCE.md` — honest per-item st
 - 70.02% DA is a point estimate; the date-cluster bootstrap 95% CI is **[67.60%, 72.51%]** (`test_data/reports/V15_EVIDENCE_AUDIT.md`) — the lower bound is below the 70% target.
 - v8–v15 share the same historical test window; each run's internal selection was validation-only, but cross-version selection is mild experimenter bias.
 - Serial correlation in 1s outcomes reduces effective sample size; expect regression on future regimes.
+- **Horizon sweep**: the same pipeline at 5s–15m labels decays monotonically (70.0% → ~53% by 30s, near chance) — the edge is a sub-5s microstructure effect. See `docs/HORIZON_SWEEP.md`.
 - DA is directional accuracy, not P&L. A first-order cost simulation (commission + spread + slippage on trade prices) produces **negative net P&L** at this horizon — see `V15_EVIDENCE_AUDIT.md`. No live-fill or profitability claim is made.
 
 ## CI

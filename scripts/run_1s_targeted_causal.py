@@ -338,13 +338,14 @@ def build_causal_feature_dataset(decisions, ticks, sample_size=None):
     return pd.DataFrame(features_list)
 
 
-def match_one_second_price(decisions, ticks, tolerance_ms=DEFAULT_DELAY_MS, max_holding_ms=MAX_HOLDING_MS, strict_1s=False):
+def match_one_second_price(decisions, ticks, tolerance_ms=DEFAULT_DELAY_MS, max_holding_ms=MAX_HOLDING_MS, strict_1s=False, horizon_ns=HORIZON_NS):
     """
-    Match decisions to 1-second price direction outcomes.
-    
+    Match decisions to price-direction outcomes at the given horizon.
+
     Args:
-        strict_1s: If True, enforce exact 1-second holding time (no tolerance).
+        strict_1s: If True, enforce exact horizon holding time (no tolerance).
                    If False, allow up to max_holding_ms for exit delay.
+        horizon_ns: Label horizon in nanoseconds (default 1s).
     """
     if tolerance_ms < 0:
         raise ValueError("negative tolerance")
@@ -371,7 +372,7 @@ def match_one_second_price(decisions, ticks, tolerance_ms=DEFAULT_DELAY_MS, max_
     rows = np.flatnonzero(entry_ok)
     
     if len(rows):
-        scheduled = tns[entry[rows]] + HORIZON_NS
+        scheduled = tns[entry[rows]] + horizon_ns
         max_exit_time = tns[entry[rows]] + int(max_holding_ms * 1e6)
         
         proposed = np.searchsorted(tns, scheduled, side="left")
@@ -422,7 +423,7 @@ def match_one_second_price(decisions, ticks, tolerance_ms=DEFAULT_DELAY_MS, max_
         "entry_tick_time_utc": et.astype(str),
         "entry_delay_ms": entry_delay[rows],
         "entry_price": ep,
-        "scheduled_exit_utc": (et + pd.Timedelta(seconds=1)).astype(str),
+        "scheduled_exit_utc": (et + pd.Timedelta(seconds=horizon_ns / 1e9)).astype(str),
         "actual_holding_ms": holding_ms,
         "exit_tick_time_utc": xt.astype(str),
         "exit_delay_ms": exit_delay[rows],

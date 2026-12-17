@@ -57,3 +57,13 @@ tau=0.433732 → **90.91% DA / 60% coverage** on 11 directional decisions
   differences as noise.
 - The 70% headline is a point estimate; the date-cluster bootstrap 95% CI
   is [67.60%, 72.51%] (`V15_EVIDENCE_AUDIT.md`).
+
+
+## Horizon sweep (v15 pipeline, 2026-12-16/17)
+
+`run_horizon_v15.py` re-ran the canonical v15 pipeline with label horizons
+5s/15s/30s/60s/300s/900s (+LONG_FEATURES variants). Result: monotone DA
+decay — 70.02% (1s) -> 64.92% (5s) -> 59.51% (15s) -> ~53% (>=30s,
+near chance). The 1s edge is a sub-5s microstructure phenomenon; longer
+horizons have no learnable signal on tick+5m-bar features. See
+`docs/HORIZON_SWEEP.md`.

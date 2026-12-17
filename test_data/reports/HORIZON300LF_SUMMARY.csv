@@ -1,0 +1,2 @@
+metric,horizon_s,val_strategy,val_da_pct,val_coverage_pct,test_conditional_da_pct,test_coverage_pct,test_correct,test_directional,unfiltered_da_pct
+horizon_300.0s_v15,300.0,rdir_0.575,51.12359550561798,43.37921214997627,55.27086383601757,47.65465669612509,755,1366,53.190596137699416

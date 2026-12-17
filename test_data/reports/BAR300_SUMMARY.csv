@@ -1,0 +1,2 @@
+metric,horizon_s,k_bars,val_thr,val_da_pct,val_coverage_pct,test_conditional_da_pct,test_coverage_pct,unfiltered_da_pct
+bar_horizon_300.0s,300.0,1,0.5300000000000002,55.308880308880305,50.071191267204554,52.87437899219305,48.99693981638899,51.35983263598326

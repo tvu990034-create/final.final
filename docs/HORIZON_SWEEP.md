@@ -65,6 +65,32 @@ ex-ante, consistent with the deadband post-hoc analysis (DA rises with
 
 No configuration approaches the 1s result; the gap is ~14pt at best.
 
+## Round 4-5: per-horizon customized approaches
+
+Different horizons were given different methods:
+
+- **15s/30s/60s**: added 1-minute bar context features resampled from
+  ticks (`BAR1M=1`, prefix `m1_`: ret/range/momentum/vol/pos/day_pos/
+  gap/tick-intensity at 1m granularity — between tick windows and 5m bars)
+- **300s/900s**: dedicated bar-level pipeline `scripts/run_mode_bars.py`
+  — every 5m bar is a sample (~5.6x more training rows than
+  engine-signal decisions), close-to-close labels over k=1/3 bars, pure
+  bar features, no tick matching
+
+Results vs incumbent champions:
+
+| Mode | Customized DA/cov | Champion DA/cov | Verdict |
+|------|-------------------|-----------------|---------|
+| 15s (+M1) | 59.58 / 49.69 | 59.98 / 48.23 | wash |
+| 30s (+M1) | 52.59 / 46.30 | 54.58 / 47.31 | worse |
+| 60s (+M1) | 52.88 / 45.00 | 53.92 / 47.11 | worse |
+| 300s (bars) | 52.87 / 49.00 | 55.27 / 47.65 | worse |
+| 900s (bars) | 51.41 / 100.0 | 56.03 / 45.34 | worse |
+
+Bar-level models with 5.6x more data still lose to tick microstructure
+features — tick-level information carries real signal even at 5-15m
+horizons. The champion configuration per mode is unchanged.
+
 ## Findings
 
 1. **Monotone DA decay with horizon**: 70.0 → 64.9 → 59.5 → ~53 by 30s.

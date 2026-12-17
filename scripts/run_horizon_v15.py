@@ -65,6 +65,8 @@ if LONG_FEATURES:
     OUT_PREFIX += "LF"
 if os.environ.get("REGIME_FEATURES", "0") == "1":
     OUT_PREFIX += "RG"
+if os.environ.get("BAR1M", "0") == "1":
+    OUT_PREFIX += "M1"
 
 
 def build_multiwindow_features(decisions, ticks):
@@ -467,7 +469,61 @@ def run_v2(tick_path: Path, output_dir: Path):
         if os.environ.get("REGIME_FEATURES", "0") == "1" else []
     )]
     df = df.merge(bar_map, on="entry_id", how="left")
-    feature_cols = [c for c in df.columns if c.startswith("w") or c.startswith("bar_") or c.startswith("eng_") or c in {
+
+    if os.environ.get("BAR1M", "0") == "1":
+        # 1-minute bar context resampled from ticks — granularity between
+        # tick windows (<=120s) and 5m bars, causal: only closed 1m bars.
+        print("\n5c. Building 1m bar context features...")
+        tt = ticks.copy()
+        tt["ts"] = pd.to_datetime(tt["timestamp"], utc=True)
+        tt = tt.set_index("ts").sort_index()
+        g = tt.resample("1min")
+        m1 = pd.DataFrame({
+            "m1_open": g["price"].first(),
+            "m1_high": g["price"].max(),
+            "m1_low": g["price"].min(),
+            "m1_close": g["price"].last(),
+            "m1_n": g.size(),
+        })
+        if "volume" in tt.columns:
+            m1["m1_vsum"] = g["volume"].sum()
+        m1 = m1.dropna(subset=["m1_close"])
+        m1c = m1["m1_close"].astype(float)
+        m1o = m1["m1_open"].astype(float)
+        m1h = m1["m1_high"].astype(float)
+        m1l = m1["m1_low"].astype(float)
+        m1ret = m1c / m1o - 1.0
+        day_key1 = m1.index.date
+        d1h = m1h.groupby(day_key1).cummax()
+        d1l = m1l.groupby(day_key1).cummin()
+        m1feat = pd.DataFrame({
+            "m1_close_utc": m1.index + pd.Timedelta(minutes=1),
+            "m1_ret1": m1ret,
+            "m1_rng": (m1h - m1l) / m1c,
+            "m1_mom3": m1c / m1c.shift(3) - 1.0,
+            "m1_mom6": m1c / m1c.shift(6) - 1.0,
+            "m1_mom12": m1c / m1c.shift(12) - 1.0,
+            "m1_mom30": m1c / m1c.shift(30) - 1.0,
+            "m1_vol5": m1ret.rolling(5).std(),
+            "m1_vol20": m1ret.rolling(20).std(),
+            "m1_vol60": m1ret.rolling(60).std(),
+            "m1_pos": (m1c - m1l) / (m1h - m1l + 1e-12),
+            "m1_day_pos": (m1c - d1l) / (d1h - d1l + 1e-12),
+            "m1_gap": m1o / m1c.shift(1) - 1.0,
+            "m1_n": m1["m1_n"].astype(float),
+            "m1_vsum": m1.get("m1_vsum", pd.Series(np.nan, index=m1.index)).astype(float),
+        }).sort_values("m1_close_utc")
+        dec_m = decisions[["entry_id", "decision_time"]].copy()
+        dec_m["decision_time_utc"] = pd.to_datetime(dec_m["decision_time"], utc=True)
+        dec_m = dec_m.sort_values("decision_time_utc")
+        m1_cols = [c for c in m1feat.columns if c != "m1_close_utc"]
+        m1_map = pd.merge_asof(
+            dec_m, m1feat, left_on="decision_time_utc",
+            right_on="m1_close_utc", direction="backward",
+        )[["entry_id"] + m1_cols]
+        df = df.merge(m1_map, on="entry_id", how="left")
+
+    feature_cols = [c for c in df.columns if c.startswith("w") or c.startswith("bar_") or c.startswith("eng_") or c.startswith("m1_") or c in {
         "minute_of_day", "hour_of_day", "day_of_week", "is_morning",
         "is_afternoon", "is_open_30min", "is_close_30min", "engine_pred",
         "engine_hit_50", "engine_hit_200",

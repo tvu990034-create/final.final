@@ -496,7 +496,8 @@ def direction_metrics(df):
     return 100.0 * correct / len(directional), correct, len(directional)
 
 
-def run_v2(tick_path: Path, output_dir: Path):
+def _build_frame(tick_path: Path):
+    """Steps 1-5: decisions -> ticks -> matching -> causal features."""
     print("=" * 80)
     print("Targeted Causal v15 — horizon sweep (HORIZON_S env)")
     print(f"Target: >=70% DA with >=50% coverage | horizon={HORIZON_S}s")
@@ -630,7 +631,7 @@ def run_v2(tick_path: Path, output_dir: Path):
         print(f"   +{len(lq):,} matched on quote tape")
     print(f"   Matched {len(ledger):,} decisions")
     if ledger.empty:
-        return
+        return None, None
 
     if len(qticks):
         # Features see the unified tape (eras are disjoint; sort restores
@@ -826,6 +827,47 @@ def run_v2(tick_path: Path, output_dir: Path):
             right_on="m1_close_utc", direction="backward",
         )[["entry_id"] + m1_cols]
         df = df.merge(m1_map, on="entry_id", how="left")
+
+    feature_cols = [c for c in df.columns if c.startswith("w") or c.startswith("bar_") or c.startswith("eng_") or c.startswith("m1_") or c in {
+        "minute_of_day", "hour_of_day", "day_of_week", "is_morning",
+        "is_afternoon", "is_open_30min", "is_close_30min", "engine_pred",
+        "engine_hit_50", "engine_hit_200",
+        "ms_since_last_tick", "dist_round5_bps",
+    }]
+    if ERA_FEATURE:
+        feature_cols += ["year_i", "aux_era"]
+
+    return df, decisions
+
+
+def run_v2(tick_path: Path, output_dir: Path):
+    print("=" * 80)
+    print("Targeted Causal v15 — horizon sweep (HORIZON_S env)")
+    print(f"Target: >=70% DA with >=50% coverage | horizon={HORIZON_S}s")
+    print("=" * 80)
+
+    # Frame cache: steps 1-5 are deterministic given feature-affecting env
+    # vars. Weighting/selection envs (SAMPLE_WEIGHT, RECENCY_HALFLIFE_DAYS,
+    # VAL_*, SELECT, EXTRA_SEEDS) only affect steps 6+ and reuse the cache.
+    import hashlib, pickle
+    _feat_envs = ["HORIZON_S", "DENSE_GRID_S", "DENSE_START", "LONG_FEATURES",
+                  "REGIME_FEATURES", "BAR1M", "XTRA_FEATURES", "TICK_WINDOWS",
+                  "QUOTE_TICKS", "OBI_TICKS", "ERA_FEATURE", "CANON_START"]
+    _key = "|".join(f"{k}={os.environ.get(k, '')}" for k in _feat_envs)
+    _ck = hashlib.md5(_key.encode()).hexdigest()[:12]
+    _cdir = Path("test_data/cache"); _cdir.mkdir(parents=True, exist_ok=True)
+    _cf = _cdir / f"frame_{_ck}.pkl"
+    if _cf.exists() and os.environ.get("REBUILD_FRAME", "0") != "1":
+        with _cf.open("rb") as _h:
+            df, decisions = pickle.load(_h)
+        print(f"[cache] loaded analysis frame: {len(df)} rows ({_cf.name})")
+    else:
+        df, decisions = _build_frame(tick_path)
+        if df is None:
+            return
+        with _cf.open("wb") as _h:
+            pickle.dump((df, decisions), _h, protocol=4)
+        print(f"[cache] saved analysis frame -> {_cf}")
 
     feature_cols = [c for c in df.columns if c.startswith("w") or c.startswith("bar_") or c.startswith("eng_") or c.startswith("m1_") or c in {
         "minute_of_day", "hour_of_day", "day_of_week", "is_morning",

@@ -67,3 +67,31 @@ decay — 70.02% (1s) -> 64.92% (5s) -> 59.51% (15s) -> ~53% (>=30s,
 near chance). The 1s edge is a sub-5s microstructure phenomenon; longer
 horizons have no learnable signal on tick+5m-bar features. See
 `docs/HORIZON_SWEEP.md`.
+
+## 60s maximize-DA rounds (2026-12, post-OE champion)
+
+Champion remains `meta_agree0.8_0.49` = 61.48% DA / 9.59% cov
+(OBI aux ticks + era features + recency halflife 180d).
+
+- RECENCY_HALFLIFE_DAYS sweep on OBI frame {120,200,300}: all worse
+  (51.3/56.9/55.7 DA) — 180d is a sharp optimum.
+- SELECT=da re-run: reproduces champion exactly — strategy space
+  converged, no free operating points.
+- MODEL_SET=deep (lgbm leaves=127, xgb depth=10, hgb leaves=63,
+  rf depth=25 + seeds): unfiltered 52.97%, test 52.42%/12.37% — worse.
+  Capacity is not the bottleneck.
+- CROSS_HORIZON=1 (1s/5s/15s ledger p_dir/conf_dir/meta_conf as
+  features): unfiltered 53.47% (+0.2pt, noise), test 52.37%/14.17% —
+  no gain.
+- EXTRA_BARS 2021-2022 (group7 tick_candidates -> obi_ticks format,
+  455 daily files + 25,140 resampled 5m bars, +46% rows):
+  unfiltered 51.68%, test 58.55%/5.51% — old-regime data hurts even
+  at halflife 550d. Era shift dominates sample size.
+- Multi-contract pooling: rejected without build — canonical tape is
+  already front-month-only (one contract file per day; contract codes
+  are roll periods, not parallel instruments).
+- deepseq GRU: already rejected earlier (54-56% standalone DA).
+
+Conclusion: every information source present in data-repo has been
+exploited. 70% DA / 50% cov at 60s requires external data (index
+lead-lag, LOB, or longer trade history) — see Tier-3 notes in chat.

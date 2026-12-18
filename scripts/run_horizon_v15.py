@@ -434,6 +434,39 @@ def make_models():
                 max_iter=300, max_depth=6, learning_rate=0.05,
                 min_samples_leaf=10, l2_regularization=0.1, random_state=s,
             )
+    # MODEL_SET=deep: high-capacity variants — deeper trees / more leaves
+    # to capture feature interactions the shallow ensemble may miss.
+    if os.environ.get("MODEL_SET", "") == "deep":
+        models["lgbm_deep"] = LGBMClassifier(
+            n_estimators=500, learning_rate=0.03, num_leaves=127,
+            min_child_samples=10, subsample=0.8, colsample_bytree=0.6,
+            random_state=RNG, verbose=-1,
+        )
+        models["xgb_deep"] = XGBClassifier(
+            n_estimators=500, learning_rate=0.03, max_depth=10,
+            subsample=0.8, colsample_bytree=0.6, random_state=RNG,
+            eval_metric="logloss",
+        )
+        models["hgb_deep"] = HistGradientBoostingClassifier(
+            max_iter=500, max_depth=None, max_leaf_nodes=63,
+            learning_rate=0.03, min_samples_leaf=10,
+            l2_regularization=0.05, random_state=RNG,
+        )
+        models["rf_deep"] = RandomForestClassifier(
+            n_estimators=400, max_depth=25, min_samples_split=5,
+            min_samples_leaf=3, max_features="sqrt", random_state=RNG,
+            n_jobs=-1,
+        )
+        models["lgbm_deep_s7"] = LGBMClassifier(
+            n_estimators=500, learning_rate=0.03, num_leaves=127,
+            min_child_samples=10, subsample=0.8, colsample_bytree=0.6,
+            random_state=7, verbose=-1,
+        )
+        models["xgb_deep_s7"] = XGBClassifier(
+            n_estimators=500, learning_rate=0.03, max_depth=10,
+            subsample=0.8, colsample_bytree=0.6, random_state=7,
+            eval_metric="logloss",
+        )
     return models
 
 
@@ -505,6 +538,14 @@ def _build_frame(tick_path: Path):
 
     print("\n1. Loading OHLCV data...")
     bars = load_primary_5m()
+    _extra_bars = os.environ.get("EXTRA_BARS", "")
+    if _extra_bars and Path(_extra_bars).is_file():
+        eb = pd.read_csv(_extra_bars)
+        eb["timestamp"] = pd.to_datetime(eb["timestamp"], errors="coerce")
+        bars = (pd.concat([eb, bars], ignore_index=True)
+                  .drop_duplicates("timestamp")
+                  .sort_values("timestamp").reset_index(drop=True))
+        print(f"   +{len(eb):,} extra bars from {_extra_bars}")
     labeled = build_labeled_frame(bars, bar_minutes=5)
 
     bar_ts = pd.to_datetime(bars["timestamp"], errors="coerce", utc=True)
@@ -852,7 +893,8 @@ def run_v2(tick_path: Path, output_dir: Path):
     import hashlib, pickle
     _feat_envs = ["HORIZON_S", "DENSE_GRID_S", "DENSE_START", "LONG_FEATURES",
                   "REGIME_FEATURES", "BAR1M", "XTRA_FEATURES", "TICK_WINDOWS",
-                  "QUOTE_TICKS", "OBI_TICKS", "ERA_FEATURE", "CANON_START"]
+                  "QUOTE_TICKS", "OBI_TICKS", "ERA_FEATURE", "CANON_START",
+                  "EXTRA_BARS"]
     _key = "|".join(f"{k}={os.environ.get(k, '')}" for k in _feat_envs)
     _ck = hashlib.md5(_key.encode()).hexdigest()[:12]
     _cdir = Path("test_data/cache"); _cdir.mkdir(parents=True, exist_ok=True)
@@ -869,7 +911,31 @@ def run_v2(tick_path: Path, output_dir: Path):
             pickle.dump((df, decisions), _h, protocol=4)
         print(f"[cache] saved analysis frame -> {_cf}")
 
-    feature_cols = [c for c in df.columns if c.startswith("w") or c.startswith("bar_") or c.startswith("eng_") or c.startswith("m1_") or c in {
+    # CROSS_HORIZON=1: merge short-horizon model probabilities (saved in
+    # prior ledgers) as features — the 1s/5s/15s models capture near-term
+    # pressure that may predict 60s direction. Applied post-cache so no
+    # frame rebuild is needed; NaN (aux-era rows) -> 0.
+    if os.environ.get("CROSS_HORIZON", "0") == "1":
+        for tag, h in (("xh1", "HORIZON1"), ("xh5", "HORIZON5"),
+                       ("xh15", "HORIZON15")):
+            lp = Path("test_data/reports") / f"{h}_LEDGER.csv"
+            if not lp.is_file():
+                continue
+            lg = pd.read_csv(
+                lp, usecols=["decision_time_utc", "p_dir", "conf_dir",
+                             "meta_conf"])
+            lg["decision_time_utc"] = pd.to_datetime(
+                lg["decision_time_utc"], utc=True)
+            lg = lg.drop_duplicates("decision_time_utc").rename(
+                columns={c: f"{tag}_{c}"
+                         for c in ("p_dir", "conf_dir", "meta_conf")})
+            df = df.merge(lg, on="decision_time_utc", how="left")
+        xh_cols = [c for c in df.columns if c.startswith(("xh1_", "xh5_", "xh15_"))]
+        for c in xh_cols:
+            df[c] = df[c].fillna(0.0)
+        print(f"   +{len(xh_cols)} cross-horizon prob features")
+
+    feature_cols = [c for c in df.columns if c.startswith(("w", "xh")) or c.startswith("bar_") or c.startswith("eng_") or c.startswith("m1_") or c in {
         "minute_of_day", "hour_of_day", "day_of_week", "is_morning",
         "is_afternoon", "is_open_30min", "is_close_30min", "engine_pred",
         "engine_hit_50", "engine_hit_200",

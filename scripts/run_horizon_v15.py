@@ -83,6 +83,19 @@ if XTRA_FEATURES:
 QUOTE_TICKS = os.environ.get("QUOTE_TICKS", "0") == "1"
 if QUOTE_TICKS:
     OUT_PREFIX += "Q"
+# OBI_TICKS=1 adds AlgoTrade OBI matched-trade ticks (external/data/
+# obi_ticks/YYYY/, front contract per day, pre-2025-09-15 only) — real
+# trade-ish prices for 2023-2025H1 at native ~5s cadence, matched with
+# wider AUX_TOL_MS/AUX_HOLD_MS tolerances. Takes precedence over
+# QUOTE_TICKS for the overlapping era.
+OBI_TICKS = os.environ.get("OBI_TICKS", "0") == "1"
+if OBI_TICKS:
+    OUT_PREFIX += "O"
+# ERA_FEATURE=1 adds year + aux-era indicator so trees can condition on
+# the data source regime (canonical trade tape vs upsampled aux tape).
+ERA_FEATURE = os.environ.get("ERA_FEATURE", "0") == "1"
+if ERA_FEATURE:
+    OUT_PREFIX += "E"
 
 # TICK_WINDOWS=300,600,1200 extends causal tick lookback beyond the
 # default 120s — medium-term trend/mean-reversion context.
@@ -123,22 +136,60 @@ def _read_quote_files(paths):
                 continue
             s = pd.Series(mid[ok].to_numpy(float),
                           index=pd.DatetimeIndex(ts[ok])).sort_index()
-            # forward-fill each UTC day onto a 1s grid
-            day_parts = []
-            for _, g in s.groupby(s.index.date):
-                if len(g) < 2:
-                    continue
-                grid = pd.date_range(g.index[0].floor("s"),
-                                     g.index[-1].ceil("s"), freq="1s")
-                filled = g.reindex(grid, method="ffill")
-                day_parts.append(filled.dropna())
-            if not day_parts:
+            filled = _ffill_1s(s)
+            if filled is None:
                 continue
-            filled = pd.concat(day_parts).sort_index()
             frames.append(pd.DataFrame({
                 "timestamp": filled.index,
                 "price": filled.to_numpy(float),
                 "volume": np.ones(len(filled)),
+            }))
+        except Exception:
+            continue
+    if not frames:
+        return pd.DataFrame(columns=["timestamp", "price", "volume"])
+    out = pd.concat(frames, ignore_index=True).sort_values("timestamp")
+    return out.reset_index(drop=True)
+
+
+def _ffill_1s(s):
+    """Forward-fill a sorted price series onto a 1s grid per UTC day."""
+    day_parts = []
+    for _, g in s.groupby(s.index.date):
+        if len(g) < 2:
+            continue
+        grid = pd.date_range(g.index[0].floor("s"),
+                             g.index[-1].ceil("s"), freq="1s")
+        filled = g.reindex(grid, method="ffill")
+        day_parts.append(filled.dropna())
+    if not day_parts:
+        return None
+    return pd.concat(day_parts).sort_index()
+
+
+def _read_obi_files(paths):
+    """Read OBI matched-tick csv.gz -> raw tick frame (no upsampling).
+
+    Columns produced by extract_obi_ticks.py: DateTime, Volume, Price.
+    Native cadence is ~5s; the aux matching pass uses wider tolerances
+    (AUX_TOL_MS/AUX_HOLD_MS) to accommodate it without fabricating rows.
+    """
+    frames = []
+    for path in paths:
+        try:
+            raw = pd.read_csv(path)
+            ts = pd.to_datetime(raw["DateTime"], errors="coerce")
+            px = pd.to_numeric(raw["Price"], errors="coerce")
+            ok = ts.notna() & px.notna() & (px > 0)
+            if not ok.any():
+                continue
+            ts = (ts[ok].dt.tz_localize(TICK_TZ)
+                    .dt.tz_convert("UTC").dt.as_unit("ns"))
+            # matched_volume semantics are unresolved upstream; use 1.0.
+            frames.append(pd.DataFrame({
+                "timestamp": pd.DatetimeIndex(ts),
+                "price": px[ok].to_numpy(float),
+                "volume": np.ones(int(ok.sum())),
             }))
         except Exception:
             continue
@@ -508,7 +559,12 @@ def run_v2(tick_path: Path, output_dir: Path):
     local_min = decisions.local_time.min()
     local_max = decisions.local_time.max()
     tick_files = discover_tick_files(tick_path, local_min, local_max)
-    if QUOTE_TICKS:
+    obi_files = []
+    if OBI_TICKS:
+        obi_root = tick_path.parent / "obi_ticks"
+        obi_files = sorted(obi_root.rglob("*.csv.gz"))
+        print(f"   +{len(obi_files)} OBI matched-tick files")
+    if QUOTE_TICKS and not OBI_TICKS:
         # Add quote_state monthly archives overlapping the decision range.
         # Sort key = period start so files feed read_tick_files in
         # chronological order (its monotonicity guard drops out-of-order).
@@ -531,15 +587,24 @@ def run_v2(tick_path: Path, output_dir: Path):
         tick_files = sorted(set(tick_files) | set(qfiles), key=_sort_key)
         print(f"   +{len(qfiles)} quote_state files")
     print(f"   Found {len(tick_files)} tick files")
-    if QUOTE_TICKS:
-        # Split canonical trade ticks from quote_state files: quotes update
-        # every ~2s so they need relaxed entry/exit tolerances, and the
-        # mid-price is the freshest causal quote.
-        qset = {p for p in tick_files if "quote_state" in str(p)}
+    if QUOTE_TICKS or OBI_TICKS:
+        # Split canonical trade ticks from auxiliary tapes (quote_state
+        # mid-quotes upsampled to 1s, raw OBI matched trades). Aux tapes
+        # are matched in a second pass; the unified tape feeds features.
+        qset = ({p for p in tick_files if "quote_state" in str(p)}
+                if QUOTE_TICKS else set())
         canon_files = [p for p in tick_files if p not in qset]
         ticks, _ = read_tick_files(canon_files)
-        qticks = _read_quote_files(sorted(qset))
-        print(f"   Loaded {len(ticks):,} trade ticks + {len(qticks):,} quote ticks")
+        parts = []
+        if QUOTE_TICKS:
+            parts.append(_read_quote_files(sorted(qset)))
+        if OBI_TICKS:
+            parts.append(_read_obi_files(obi_files))
+        qticks = (pd.concat(parts, ignore_index=True)
+                  .sort_values("timestamp").reset_index(drop=True)
+                  if parts else
+                  pd.DataFrame(columns=["timestamp", "price", "volume"]))
+        print(f"   Loaded {len(ticks):,} trade ticks + {len(qticks):,} aux ticks")
     else:
         ticks, _ = read_tick_files(tick_files)
         qticks = pd.DataFrame(columns=["timestamp", "price", "volume"])
@@ -549,13 +614,15 @@ def run_v2(tick_path: Path, output_dir: Path):
     ledger = match_one_second_price(
         decisions, ticks, DEFAULT_DELAY_MS, MAX_HOLDING_MS, horizon_ns=HORIZON_NS
     )
-    if QUOTE_TICKS and len(qticks):
-        # Quote-era decisions unmatched on the trade tape get a second
-        # pass on quote mid ticks with wider tolerances (~2s quote cadence).
+    if len(qticks):
+        # Aux tapes (raw ~5s OBI events or 1s quote grid) get a second
+        # matching pass with wider tolerances for their native cadence.
         matched_ids = set(ledger["entry_id"].tolist())
         rem = decisions[~decisions["entry_id"].isin(matched_ids)]
+        aux_tol = float(os.environ.get("AUX_TOL_MS", "8000"))
+        aux_hold = float(os.environ.get("AUX_HOLD_MS", "12000"))
         lq = match_one_second_price(
-            rem, qticks, DEFAULT_DELAY_MS, MAX_HOLDING_MS, horizon_ns=HORIZON_NS
+            rem, qticks, aux_tol, aux_hold, horizon_ns=HORIZON_NS
         )
         if len(lq):
             ledger = pd.concat([ledger, lq], ignore_index=True)
@@ -565,7 +632,7 @@ def run_v2(tick_path: Path, output_dir: Path):
     if ledger.empty:
         return
 
-    if QUOTE_TICKS and len(qticks):
+    if len(qticks):
         # Features see the unified tape (eras are disjoint; sort restores
         # monotonicity required by searchsorted).
         ticks = (pd.concat([ticks, qticks], ignore_index=True)
@@ -582,6 +649,11 @@ def run_v2(tick_path: Path, output_dir: Path):
     df = ledger.merge(feats, on="entry_id", how="inner")
     df["flat"] = df["flat"].astype(bool)
     df = df.sort_values("decision_time_utc").reset_index(drop=True)
+    if ERA_FEATURE:
+        df["year_i"] = pd.to_numeric(df["year"], errors="coerce").fillna(0)
+        canon_start = pd.Timestamp(
+            os.environ.get("CANON_START", "2025-09-15"), tz="UTC")
+        df["aux_era"] = (df["decision_time_utc"] < canon_start).astype(float)
     print(f"   Analysis frame: {len(df)} rows "
           f"(2025={int((df.year=='2025').sum())}, 2026={int((df.year=='2026').sum())})")
 
@@ -761,6 +833,8 @@ def run_v2(tick_path: Path, output_dir: Path):
         "engine_hit_50", "engine_hit_200",
         "ms_since_last_tick", "dist_round5_bps",
     }]
+    if ERA_FEATURE:
+        feature_cols += ["year_i", "aux_era"]
 
     # Walk-forward split: train < 2026-07-01, val [2026-07-01, 2026-09-01), test >= 2026-09-01
     t_train_end = pd.Timestamp("2026-07-01", tz="UTC")
@@ -809,10 +883,17 @@ def run_v2(tick_path: Path, output_dir: Path):
 
     # SAMPLE_WEIGHT=1: weight directional rows by relative |move| —
     # meaningful moves count more than near-flat noise.
+    recency_hl = float(os.environ.get("RECENCY_HALFLIFE_DAYS", "0"))
+
     def move_weights(df_in, keep_mask):
         mb = (df_in["price_move"].abs() / df_in["entry_price"] * 1e4).to_numpy(float)
         med = float(np.median(mb[keep_mask])) or 1.0
-        return np.clip(1.0 + mb[keep_mask] / med, 0.5, 3.0)
+        w = np.clip(1.0 + mb[keep_mask] / med, 0.5, 3.0)
+        if recency_hl > 0:
+            age_d = ((t_val_end - df_in["decision_time_utc"])
+                     .dt.total_seconds().to_numpy(float)[keep_mask] / 86400.0)
+            w = w * (0.5 ** (np.clip(age_d, 0.0, None) / recency_hl))
+        return w
 
     sw_tr = (move_weights(train_sel, keep)
              if os.environ.get("SAMPLE_WEIGHT", "0") == "1" else None)

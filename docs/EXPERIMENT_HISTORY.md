@@ -95,3 +95,9 @@ Champion remains `meta_agree0.8_0.49` = 61.48% DA / 9.59% cov
 Conclusion: every information source present in data-repo has been
 exploited. 70% DA / 50% cov at 60s requires external data (index
 lead-lag, LOB, or longer trade history) — see Tier-3 notes in chat.
+
+- INDEX_TICKS=1 (VN30 spot-index snapshots, DNSE market-index feed
+  2026-03-25+, ~5s cadence, 770k rows -> idx_ret_{5..300}s +
+  idx_absret features): unfiltered 52.43%, test 52.35%/10.61% — worse.
+  Index lead-lag at 60s is too weak / only ~4 months of labelled
+  training overlap.

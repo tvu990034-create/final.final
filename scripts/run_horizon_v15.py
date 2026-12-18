@@ -935,7 +935,40 @@ def run_v2(tick_path: Path, output_dir: Path):
             df[c] = df[c].fillna(0.0)
         print(f"   +{len(xh_cols)} cross-horizon prob features")
 
-    feature_cols = [c for c in df.columns if c.startswith(("w", "xh")) or c.startswith("bar_") or c.startswith("eng_") or c.startswith("m1_") or c in {
+    # INDEX_TICKS=1: VN30 spot-index snapshots (DNSE market-index feed,
+    # ~5s cadence) as causal features — index leads futures at short
+    # horizons, so recent index returns may predict the 60s move.
+    # Post-cache merge; rows before index coverage start -> 0.
+    if os.environ.get("INDEX_TICKS", "0") == "1":
+        idx_path = Path(os.environ.get(
+            "INDEX_PATH", "external/data/index_ticks/vn30_index.csv.gz"))
+        if idx_path.is_file():
+            it = pd.read_csv(idx_path)
+            it["timestamp"] = pd.to_datetime(
+                it["timestamp"], utc=True, format="ISO8601")
+            it = it.sort_values("timestamp").reset_index(drop=True)
+            its = (it["timestamp"].values.astype("datetime64[ns]")
+                   .astype(np.int64))
+            ipx = it["price"].to_numpy(float)
+            lipx = np.log(ipx)
+            tq = (df["decision_time_utc"].values.astype("datetime64[ns]")
+                  .astype(np.int64))
+            pos = np.searchsorted(its, tq, side="right") - 1
+            valid = pos >= 0
+            pos_c = np.clip(pos, 0, len(ipx) - 1)
+            lp0 = np.where(valid, lipx[pos_c], np.nan)
+            for w in (5, 15, 30, 60, 120, 300):
+                pt = np.clip(
+                    np.searchsorted(its, tq - w * 1_000_000_000,
+                                    side="right") - 1,
+                    0, len(ipx) - 1)
+                ret = lp0 - lipx[pt]
+                ret[~valid] = np.nan
+                df[f"idx_ret_{w}s"] = np.nan_to_num(ret, nan=0.0)
+            df["idx_absret_300s"] = np.abs(df["idx_ret_300s"])
+            print("   +8 VN30 index lead-lag features")
+
+    feature_cols = [c for c in df.columns if c.startswith(("w", "xh", "idx_")) or c.startswith("bar_") or c.startswith("eng_") or c.startswith("m1_") or c in {
         "minute_of_day", "hour_of_day", "day_of_week", "is_morning",
         "is_afternoon", "is_open_30min", "is_close_30min", "engine_pred",
         "engine_hit_50", "engine_hit_200",

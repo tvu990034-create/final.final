@@ -101,3 +101,30 @@ lead-lag, LOB, or longer trade history) — see Tier-3 notes in chat.
   idx_absret features): unfiltered 52.43%, test 52.35%/10.61% — worse.
   Index lead-lag at 60s is too weak / only ~4 months of labelled
   training overlap.
+
+## Clean-era scope (>=2026-03-25) + cross-asset data rounds
+
+User directive: single-era data only (post DNSE retention start),
+100%-coverage mindset, anti-overfit. Findings:
+
+- TRAIN_MIN_DATE env: restricts train/alltrain to a cutoff; val/test
+  splits unchanged.
+- MODEL_SET=lite: 4 heavily-regularized models for ~2.6k-row train.
+  On TRAIN_MIN_DATE=2026-03-25 + INDEX_TICKS + STOCK_TICKS:
+  **unfiltered DA 54.51%** — best raw accuracy seen (vs 53.26% champion)
+  but ranking weaker (top-5% only ~60%).
+- STOCK_TICKS=1: 14 VN30 constituent-stock DNSE trade tapes
+  (2026-03-25→2026-12-15, ~15M ticks, scripts/extract_stock_ticks.py)
+  -> basket ret/up-frac/signed-imbalance over 6 windows. Full ensemble:
+  unfiltered 52.85%, test 57.09%/10.37% — no gain vs champion.
+- INDEX_TICKS=1 (retry on clean era): unfiltered 52.43% — no gain.
+- MODEL_SET=both (22-model union) + all features: test conditional
+  **66.67% DA @ 1.02% cov** (30 trades — high variance), unfiltered
+  53.47%; frontier ~72% DA only at cov<=1%, ~54.5% at cov>=50%.
+- lite+xh: val->test collapse (58->44) — cross-horizon probs overfit
+  the tiny train set.
+
+Net: clean-era + cross-asset data lifted unfiltered DA to ~54.5%
+(best) but the DA-vs-coverage frontier is unchanged in shape —
+~55% DA at 50% cov remains the wall. 70% DA @ 50% cov requires
+information not present in any accessible dataset.

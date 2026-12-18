@@ -357,6 +357,32 @@ def build_multiwindow_features(decisions, ticks):
     return pd.DataFrame(rows)
 
 
+def _lite_models():
+    """Small heavily-regularized ensemble — for tiny clean-era training
+    sets where the full ensemble overfits (MODEL_SET=lite|both)."""
+    return {
+        "lgbm_l": LGBMClassifier(
+            n_estimators=200, learning_rate=0.05, num_leaves=15,
+            min_child_samples=40, subsample=0.8, colsample_bytree=0.6,
+            reg_alpha=0.5, reg_lambda=1.0,
+            random_state=RNG, verbose=-1,
+        ),
+        "xgb_l": XGBClassifier(
+            n_estimators=200, learning_rate=0.05, max_depth=4,
+            subsample=0.8, colsample_bytree=0.6, reg_alpha=0.5,
+            reg_lambda=1.0, random_state=RNG, eval_metric="logloss",
+        ),
+        "hgb_l": HistGradientBoostingClassifier(
+            max_iter=200, max_depth=4, learning_rate=0.05,
+            min_samples_leaf=30, l2_regularization=1.0,
+            random_state=RNG,
+        ),
+        "lr_l": LogisticRegression(
+            max_iter=2000, C=0.05, penalty="l2", random_state=RNG,
+        ),
+    }
+
+
 def make_models():
     models = {
         "lgbm": LGBMClassifier(
@@ -434,6 +460,12 @@ def make_models():
                 max_iter=300, max_depth=6, learning_rate=0.05,
                 min_samples_leaf=10, l2_regularization=0.1, random_state=s,
             )
+    # MODEL_SET=lite / both handled via _lite_models() below.
+    ms = os.environ.get("MODEL_SET", "")
+    if ms == "lite":
+        return _lite_models()
+    if ms == "both":
+        models.update(_lite_models())
     # MODEL_SET=deep: high-capacity variants — deeper trees / more leaves
     # to capture feature interactions the shallow ensemble may miss.
     if os.environ.get("MODEL_SET", "") == "deep":
@@ -968,7 +1000,65 @@ def run_v2(tick_path: Path, output_dir: Path):
             df["idx_absret_300s"] = np.abs(df["idx_ret_300s"])
             print("   +8 VN30 index lead-lag features")
 
-    feature_cols = [c for c in df.columns if c.startswith(("w", "xh", "idx_")) or c.startswith("bar_") or c.startswith("eng_") or c.startswith("m1_") or c in {
+    # STOCK_TICKS=1: constituent-stock trade ticks (datastocksvietnam DNSE
+    # dumps, 2026-03-25+) as cross-asset lead-lag features. Stocks lead
+    # the index/futures at short horizons. Per decision: basket mean
+    # log-return, up-breadth, and signed-volume imbalance over windows.
+    if os.environ.get("STOCK_TICKS", "0") == "1":
+        stk_dir = Path(os.environ.get(
+            "STOCK_TICKS_DIR", "external/data/stock_ticks"))
+        stk_files = sorted(stk_dir.glob("*.parquet"))
+        if stk_files:
+            tq = (df["decision_time_utc"].values.astype("datetime64[ns]")
+                  .astype(np.int64))
+            n = len(df)
+            WINS = (5, 15, 30, 60, 120, 300)
+            ret_acc = {w: np.zeros(n) for w in WINS}
+            up_acc = {w: np.zeros(n) for w in WINS}
+            imb_acc = {w: np.zeros(n) for w in WINS}
+            cnt = np.zeros(n)
+            for sf in stk_files:
+                s = pd.read_parquet(sf)
+                sts = (s["ts_utc"].values.astype("datetime64[ns]")
+                       .astype(np.int64))
+                spx = s["price"].to_numpy(float)
+                sqty = (s["sign"].to_numpy(float)
+                        * s["qty"].to_numpy(float))
+                qcum = np.cumsum(s["qty"].to_numpy(float))
+                scum = np.cumsum(sqty)
+                lspx = np.log(spx)
+                pos1 = np.searchsorted(sts, tq, side="right") - 1
+                ok1 = pos1 >= 0
+                p1 = np.clip(pos1, 0, len(sts) - 1)
+                lp1 = np.where(ok1, lspx[p1], np.nan)
+                sq1 = np.where(ok1, scum[p1], np.nan)
+                qq1 = np.where(ok1, qcum[p1], np.nan)
+                cnt += ok1.astype(float)
+                for w in WINS:
+                    pw = np.clip(
+                        np.searchsorted(sts, tq - w * 1_000_000_000,
+                                        side="right") - 1,
+                        0, len(sts) - 1)
+                    okw = ok1 & (pw >= 0) & (pw < pos1)
+                    ret = lp1 - lspx[pw]
+                    ret[~okw] = np.nan
+                    ret_acc[w] += np.nan_to_num(ret)
+                    up_acc[w] += np.where(ret > 0, 1.0, 0.0) * okw
+                    den = qq1 - qcum[pw]
+                    imb = (sq1 - scum[pw]) / np.where(
+                        den > 0, den, np.nan)
+                    imb_acc[w] += np.nan_to_num(imb)
+            safe = np.where(cnt > 0, cnt, 1.0)
+            for w in WINS:
+                df[f"stk_ret_{w}s"] = ret_acc[w] / safe
+                df[f"stk_up_{w}s"] = up_acc[w] / safe
+                df[f"stk_imb_{w}s"] = imb_acc[w] / safe
+            df.loc[cnt == 0, [c for c in df.columns
+                              if c.startswith("stk_")]] = 0.0
+            print(f"   +{3 * len(WINS)} stock-basket features "
+                  f"({len(stk_files)} symbols)")
+
+    feature_cols = [c for c in df.columns if c.startswith(("w", "xh", "idx_", "stk_")) or c.startswith("bar_") or c.startswith("eng_") or c.startswith("m1_") or c in {
         "minute_of_day", "hour_of_day", "day_of_week", "is_morning",
         "is_afternoon", "is_open_30min", "is_close_30min", "engine_pred",
         "engine_hit_50", "engine_hit_200",
@@ -994,6 +1084,17 @@ def run_v2(tick_path: Path, output_dir: Path):
     test_sel = df[df.decision_time_utc >= t_val_end]
     # final models retrain on ALL pre-test data (train + val) after strategy freeze
     alltrain = df[df.decision_time_utc < t_val_end]
+
+    # TRAIN_MIN_DATE=ISO: drop training rows older than this instant —
+    # aux-era regimes can dilute unfiltered DA on the test era.
+    tmin = os.environ.get("TRAIN_MIN_DATE", "")
+    if tmin:
+        tmin_ts = pd.Timestamp(tmin, tz="UTC")
+        n0 = len(train_sel)
+        train_sel = train_sel[train_sel.decision_time_utc >= tmin_ts]
+        alltrain = alltrain[alltrain.decision_time_utc >= tmin_ts]
+        print(f"   TRAIN_MIN_DATE={tmin}: train {n0}->{len(train_sel)}, "
+              f"alltrain={len(alltrain)}")
 
     print(f"   train={len(train_sel)}  val={len(val_sel)}  test={len(test_sel)}  (10s embargo applied)")
 

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import copy
 import os
+import re
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
@@ -76,6 +77,12 @@ if DENSE_GRID_S > 0:
 XTRA_FEATURES = os.environ.get("XTRA_FEATURES", "0") == "1"
 if XTRA_FEATURES:
     OUT_PREFIX += "X"
+# QUOTE_TICKS=1 additionally loads quote_state archives
+# (data/<year>/quote_state/algotrade_drive/VN30F1M_*.csv.gz) — BBO+last-price
+# quote updates for 2024 and 2025H1, extending tick history ~2.5x.
+QUOTE_TICKS = os.environ.get("QUOTE_TICKS", "0") == "1"
+if QUOTE_TICKS:
+    OUT_PREFIX += "Q"
 
 # TICK_WINDOWS=300,600,1200 extends causal tick lookback beyond the
 # default 120s — medium-term trend/mean-reversion context.
@@ -88,6 +95,57 @@ if _extra_win:
     WINDOWS_S.sort()
     MAX_LOOKBACK_NS = max(MAX_LOOKBACK_NS, max(WINDOWS_S) * 1_000_000_000 + 5_000_000_000)
     OUT_PREFIX += "W"
+
+
+def _read_quote_files(paths):
+    """Read quote_state archives -> 1s mid-price tick frame.
+
+    Columns: datetime (naive local), best-bid, best-ask. Mid is the
+    freshest causal quote. Quotes update only every ~2s, so each session
+    day is forward-filled onto a 1s grid — this gives the matcher the
+    same entry/exit tolerance semantics as the dense trade tape and
+    keeps label timing noise comparable across eras.
+    """
+    frames = []
+    for path in paths:
+        try:
+            raw = pd.read_csv(
+                path, usecols=["datetime", "best-bid", "best-ask"])
+            ts = pd.to_datetime(raw["datetime"], errors="coerce")
+            if ts.isna().any():
+                continue
+            ts = (ts.dt.tz_localize(TICK_TZ)
+                    .dt.tz_convert("UTC").dt.as_unit("ns"))
+            mid = ((pd.to_numeric(raw["best-bid"], errors="coerce")
+                    + pd.to_numeric(raw["best-ask"], errors="coerce")) / 2.0)
+            ok = mid.notna() & (mid > 0)
+            if not ok.any():
+                continue
+            s = pd.Series(mid[ok].to_numpy(float),
+                          index=pd.DatetimeIndex(ts[ok])).sort_index()
+            # forward-fill each UTC day onto a 1s grid
+            day_parts = []
+            for _, g in s.groupby(s.index.date):
+                if len(g) < 2:
+                    continue
+                grid = pd.date_range(g.index[0].floor("s"),
+                                     g.index[-1].ceil("s"), freq="1s")
+                filled = g.reindex(grid, method="ffill")
+                day_parts.append(filled.dropna())
+            if not day_parts:
+                continue
+            filled = pd.concat(day_parts).sort_index()
+            frames.append(pd.DataFrame({
+                "timestamp": filled.index,
+                "price": filled.to_numpy(float),
+                "volume": np.ones(len(filled)),
+            }))
+        except Exception:
+            continue
+    if not frames:
+        return pd.DataFrame(columns=["timestamp", "price", "volume"])
+    out = pd.concat(frames, ignore_index=True).sort_values("timestamp")
+    return out.reset_index(drop=True)
 
 
 def build_multiwindow_features(decisions, ticks):
@@ -450,17 +508,68 @@ def run_v2(tick_path: Path, output_dir: Path):
     local_min = decisions.local_time.min()
     local_max = decisions.local_time.max()
     tick_files = discover_tick_files(tick_path, local_min, local_max)
+    if QUOTE_TICKS:
+        # Add quote_state monthly archives overlapping the decision range.
+        # Sort key = period start so files feed read_tick_files in
+        # chronological order (its monotonicity guard drops out-of-order).
+        def _sort_key(p):
+            m = re.search(r"(20\d{6})", p.name)
+            if m:
+                d = m.group(1)
+                return (d[:4], d[4:6], d[6:8], 1)
+            m = re.search(r"(20\d{2})-(\d{2})", p.name)
+            if m:
+                return (m.group(1), m.group(2), "01", 0)
+            return ("9999", "99", "99", 9)
+        lo_m = (local_min - pd.Timedelta(days=45)).strftime("%Y-%m")
+        hi_m = local_max.strftime("%Y-%m")
+        qfiles = []
+        for p in tick_path.rglob("quote_state/algotrade_drive/VN30F1M_*.csv.gz"):
+            m = re.search(r"(20\d{2}-\d{2})", p.name)
+            if m and lo_m <= m.group(1) <= hi_m:
+                qfiles.append(p)
+        tick_files = sorted(set(tick_files) | set(qfiles), key=_sort_key)
+        print(f"   +{len(qfiles)} quote_state files")
     print(f"   Found {len(tick_files)} tick files")
-    ticks, _ = read_tick_files(tick_files)
-    print(f"   Loaded {len(ticks):,} ticks")
+    if QUOTE_TICKS:
+        # Split canonical trade ticks from quote_state files: quotes update
+        # every ~2s so they need relaxed entry/exit tolerances, and the
+        # mid-price is the freshest causal quote.
+        qset = {p for p in tick_files if "quote_state" in str(p)}
+        canon_files = [p for p in tick_files if p not in qset]
+        ticks, _ = read_tick_files(canon_files)
+        qticks = _read_quote_files(sorted(qset))
+        print(f"   Loaded {len(ticks):,} trade ticks + {len(qticks):,} quote ticks")
+    else:
+        ticks, _ = read_tick_files(tick_files)
+        qticks = pd.DataFrame(columns=["timestamp", "price", "volume"])
+        print(f"   Loaded {len(ticks):,} ticks")
 
     print(f"\n4. Matching {HORIZON_S}s outcomes...")
     ledger = match_one_second_price(
         decisions, ticks, DEFAULT_DELAY_MS, MAX_HOLDING_MS, horizon_ns=HORIZON_NS
     )
+    if QUOTE_TICKS and len(qticks):
+        # Quote-era decisions unmatched on the trade tape get a second
+        # pass on quote mid ticks with wider tolerances (~2s quote cadence).
+        matched_ids = set(ledger["entry_id"].tolist())
+        rem = decisions[~decisions["entry_id"].isin(matched_ids)]
+        lq = match_one_second_price(
+            rem, qticks, DEFAULT_DELAY_MS, MAX_HOLDING_MS, horizon_ns=HORIZON_NS
+        )
+        if len(lq):
+            ledger = pd.concat([ledger, lq], ignore_index=True)
+            ledger = ledger.sort_values("decision_time_utc").reset_index(drop=True)
+        print(f"   +{len(lq):,} matched on quote tape")
     print(f"   Matched {len(ledger):,} decisions")
     if ledger.empty:
         return
+
+    if QUOTE_TICKS and len(qticks):
+        # Features see the unified tape (eras are disjoint; sort restores
+        # monotonicity required by searchsorted).
+        ticks = (pd.concat([ticks, qticks], ignore_index=True)
+                 .sort_values("timestamp").reset_index(drop=True))
 
     ledger["decision_time_utc"] = pd.to_datetime(ledger.decision_time_utc, utc=True)
     ledger["local_time"] = ledger.decision_time_utc.dt.tz_convert(TICK_TZ)

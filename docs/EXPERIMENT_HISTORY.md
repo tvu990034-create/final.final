@@ -141,3 +141,11 @@ snapshots) applied to HORIZON_S=1 canonical frame (11,960 rows):
 - VAL_COV_MIN=0.42: reverts to champion 70.82/51.46
 - MODEL_SET=lite: 70.01% / 57.04% — best coverage variant
 - Unfiltered DA unchanged ~65.6% — gains come from ranking, not base acc
+
+- Cov-maximization sweep at DA>=70 (all on stk+idx frame):
+  lite+VAL_COV_MIN=0.52 -> 68.98%/65.33% (DA fails);
+  lite+VAL_COV_MIN=0.46 -> 70.01%/57.04% (= cov-max PASS);
+  both+VAL_COV_MIN=0.45 -> 70.15%/56.08%;
+  full+SELECT=da+VAL_COV_MIN=0.50 -> 69.67%/62.03% (DA fails).
+  **57% coverage is the ceiling at DA>=70** — run_mode_1s.py
+  default switched to MODEL_SET=lite (70.01%/57.04%).

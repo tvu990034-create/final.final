@@ -128,3 +128,16 @@ Net: clean-era + cross-asset data lifted unfiltered DA to ~54.5%
 (best) but the DA-vs-coverage frontier is unchanged in shape —
 ~55% DA at 50% cov remains the wall. 70% DA @ 50% cov requires
 information not present in any accessible dataset.
+
+## 1s maximize-DA round (stock+index cross-asset features)
+
+STOCK_TICKS (14 VN30 constituent tapes) + INDEX_TICKS (VN30 spot
+snapshots) applied to HORIZON_S=1 canonical frame (11,960 rows):
+
+- Full ensemble + stk/idx: **70.82% DA / 51.46% cov — new champion**
+  (was 70.02% / 56.19%)
+- SELECT=da: identical (strategy space converged)
+- VAL_COV_MIN=0.45: 71.41% / 49.73% — cov misses 50% by 0.27pt
+- VAL_COV_MIN=0.42: reverts to champion 70.82/51.46
+- MODEL_SET=lite: 70.01% / 57.04% — best coverage variant
+- Unfiltered DA unchanged ~65.6% — gains come from ranking, not base acc

@@ -180,3 +180,20 @@ TRAIN_MIN_DATE=2026-03-25 (69.26/60.68), RECENCY_HALFLIFE_DAYS=180
 (identical), EXTRA_SEEDS=1 (identical), SELECT=da (identical).
 
 run_mode_1s.py default = lite+TW+0.46 cov-max champion.
+
+## 1s loop 2 — dense grid + remaining feature envs (2026-12-19)
+
+- DENSE_GRID_S=60 (+TW, lite): 63.75% / 51.22% — intra-bar decisions
+  are much harder; bar-close alignment carries the edge. Rejected.
+- BAR1M=1 1-minute bar context (+TW): lite 69.75/58.62, both 70.60/54.27
+  — no gain vs TW-only.
+- XTRA_FEATURES + REGIME_FEATURES (+TW, extended bar momentum,
+  efficiency-ratio regime):
+  - lite: 68.33% / 71.63% — cov high, DA fails
+  - **both + VAL_COV_MIN<=0.50: 70.30% / 60.79% — new cov-max
+    champion** (same cov as lite+TW, +0.13 DA, unfiltered 65.77%
+    best seen)
+  - both + VAL_COV_MIN=0.56: 69.86% / 62.96% — DA fails by 0.14
+- run_mode_1s.py default = XTRA+REGIME+TW+both (HORIZON1RGXW_*).
+
+Cov ceiling at DA>=70 on extended test remains ~60.8%.

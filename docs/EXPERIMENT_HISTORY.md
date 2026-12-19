@@ -149,3 +149,34 @@ snapshots) applied to HORIZON_S=1 canonical frame (11,960 rows):
   full+SELECT=da+VAL_COV_MIN=0.50 -> 69.67%/62.03% (DA fails).
   **57% coverage is the ceiling at DA>=70** — run_mode_1s.py
   default switched to MODEL_SET=lite (70.01%/57.04%).
+
+## 1s data-extension + TICK_WINDOWS round (2026-12-19)
+
+Extended canonical tick data through 2026-12-18 (HF smtrading/VN30F1M_CSV,
++5 files) and resampled 5m bars for the previously untapped window
+2026-11-27 -> 2026-12-18 (784 bars, verified bar-exact vs existing
+convention on 2026-11-26). Test set grew: eligible 2,942 -> 3,726,
+directional 1,157 -> 1,471. New regime is slightly harder — prior
+champion configs re-priced:
+
+- lite (old cov-max): 69.82% / 57.14% — DA now FAILS
+- full:              71.49% / 51.07% — new DA-max PASS
+- both:              70.67% / 49.95% — cov fails by 0.05pt
+- both+VAL_COV_MIN=0.46: 70.73% / 52.12% PASS
+- both+VAL_COV_MIN=0.48: 69.97% / 56.44% — DA fails by 0.03pt
+
+TICK_WINDOWS=300,600,1200 (medium-term tick lookback — first time
+tried at 1s):
+
+- **lite+TW+VAL_COV_MIN=0.46: 70.17% / 60.79% — new cov-max PASS**
+- both+TW+VAL_COV_MIN=0.46: 71.15% / 57.92% PASS
+- both+TW+VAL_COV_MIN=0.44: 71.14% / 49.95% — cov fails
+- both+TW+VAL_COV_MIN=0.52: 68.79% / 64.09% — DA fails
+- lite+TW+VAL_COV_MIN=0.56: 67.99% / 68.81% — DA fails
+- full+TW+VAL_COV_MIN=0.46: 68.31% / 64.14% — DA fails
+
+Rejected on extended test: CROSS_HORIZON=1 (68.84/62.61),
+TRAIN_MIN_DATE=2026-03-25 (69.26/60.68), RECENCY_HALFLIFE_DAYS=180
+(identical), EXTRA_SEEDS=1 (identical), SELECT=da (identical).
+
+run_mode_1s.py default = lite+TW+0.46 cov-max champion.

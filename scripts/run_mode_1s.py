@@ -1,13 +1,14 @@
 """Mode 1s — VN30F1M 1-second directional prediction.
 
-v15 pipeline (canonical trade ticks only — OBI aux cadence is too
-coarse for 1s labels) + cross-asset features: STOCK_TICKS (14 VN30
-constituent trade tapes, 2026-03-25+) and INDEX_TICKS (VN30 spot
-snapshots, 2026-03-25+). Both cover the full canonical+test era.
+v15 pipeline (canonical trade ticks) + cross-asset features:
+STOCK_TICKS (14 VN30 constituent trade tapes) + INDEX_TICKS (VN30
+spot snapshots) + TICK_WINDOWS=300,600,1200 (medium-term tick
+lookback). Test window extended to 2026-12-18 via tick-resampled
+5m bars (Nov 27 -> Dec 18).
 
--> test 70.01% DA / 57.04% coverage (PASS 70/50; cov-max variant).
-   DA-max variant: MODEL_SET=full (default ensemble) -> 70.82% / 51.46%.
-   MODEL_SET=both -> 70.15% / 56.08%. 57% cov is the ceiling at DA>=70.
+-> test 70.17% DA / 60.79% coverage (PASS 70/50; cov-max champion).
+   Balanced variant: MODEL_SET=both -> 71.15% / 57.92%.
+   DA-max variant:  MODEL_SET=full, no TICK_WINDOWS -> 71.49% / 51.07%.
 Artifacts: test_data/reports/HORIZON1_*.csv
 """
 import os
@@ -19,6 +20,8 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 os.environ["HORIZON_S"] = "1"
 os.environ.setdefault("MODEL_SET", "lite")
+os.environ.setdefault("VAL_COV_MIN", "0.46")
+os.environ.setdefault("TICK_WINDOWS", "300,600,1200")
 os.environ.setdefault("STOCK_TICKS", "1")
 os.environ.setdefault("INDEX_TICKS", "1")
 

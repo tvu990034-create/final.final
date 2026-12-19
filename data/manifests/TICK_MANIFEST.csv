@@ -304,3 +304,8 @@ year,date,filename,bytes,sha256,source_url
 2026,2026-12-09,VN30F2612_20261209.csv.gz,512658,4cbcdac00071d51c1c91cd424146bb5a07e840181e7284eb764a4aa48777825c,https://huggingface.co/datasets/smtrading/VN30F1M_CSV/resolve/main/VN30F2612_20261209.csv.gz
 2026,2026-12-10,VN30F2612_20261210.csv.gz,402205,7a229a662021831b4cdba680112247bd1d93a88dc6ce05f3048cb6e75862607d,https://huggingface.co/datasets/smtrading/VN30F1M_CSV/resolve/main/VN30F2612_20261210.csv.gz
 2026,2026-12-11,VN30F2612_20261211.csv.gz,410584,7ac07812624412ccb8088555242284baf3fa1ad2606adf57f83d84763a401b68,https://huggingface.co/datasets/smtrading/VN30F1M_CSV/resolve/main/VN30F2612_20261211.csv.gz
+2026,2026-12-14,VN30F2612_20261214.csv.gz,363505,35bfffdca6fee9bbf61341735e8265dd023d9056c65efdb9d1c5d104f088ef7f,https://huggingface.co/datasets/smtrading/VN30F1M_CSV/resolve/main/VN30F2612_20261214.csv.gz
+2026,2026-12-15,VN30F2612_20261215.csv.gz,389703,edf92c564ba15110b908b4f8ae7d6c6431f382847038c5b716b8d9414dce259d,https://huggingface.co/datasets/smtrading/VN30F1M_CSV/resolve/main/VN30F2612_20261215.csv.gz
+2026,2026-12-16,VN30F2612_20261216.csv.gz,363001,6e132d9bd3aa99fc2d1ea5624b3f9902d265572fc7ddb1e1ac9fafd0e70445c7,https://huggingface.co/datasets/smtrading/VN30F1M_CSV/resolve/main/VN30F2612_20261216.csv.gz
+2026,2026-12-17,VN30F2612_20261217.csv.gz,272142,ddf030562de3d22eb4d5278f96817b232dbb9a2a2ebd9425f6ef03b33ea29837,https://huggingface.co/datasets/smtrading/VN30F1M_CSV/resolve/main/VN30F2612_20261217.csv.gz
+2026,2026-12-18,VN30F2701_20261218.csv.gz,233709,6d6a42e000adfbd4053e242f51733cf2e1313dde497f30cb7fa5d3e2c3068353,https://huggingface.co/datasets/smtrading/VN30F1M_CSV/resolve/main/VN30F2701_20261218.csv.gz

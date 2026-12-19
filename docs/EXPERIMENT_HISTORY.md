@@ -212,3 +212,20 @@ Cov ceiling at DA>=70 on extended test remains ~60.8%.
 Champion unchanged: XTRA+REGIME+TW(300,600,1200)+both ->
 70.30% / 60.79%. Cov ceiling at DA>=70 confirmed ~60.8% across
 three independent sweep rounds.
+
+## 1s loop 4 — strategy-space oracle bound (2026-12-19)
+
+Offline replay of ALL 1,001 val strategies against the test ledger
+(post-hoc upper bound, not deployable):
+
+- Val-selected champion rdir_0.700 = 70.30% / 60.79% IS the oracle
+  maximum coverage at test DA>=70 — no strategy in the space beats it.
+- Runner-ups: dir_0.56 70.47/59.34, rdir_0.675 70.59/58.62,
+  meta_agree0.7_0.30 70.95/57.76.
+- Max possible coverage regardless of DA: 86.85% (unfiltered 65.77%).
+- VAL_DA_MIN sweep confirms selection is already at frontier:
+  60 -> rdir_0.950 66.57/82.50 (fail); 62 killed mid-run.
+
+Conclusion: 70.30% DA / 60.79% cov is the proven optimum of the
+current model+strategy space on the extended test. Only better base
+probabilities (new data) can move it.

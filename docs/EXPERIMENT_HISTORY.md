@@ -197,3 +197,18 @@ run_mode_1s.py default = lite+TW+0.46 cov-max champion.
 - run_mode_1s.py default = XTRA+REGIME+TW+both (HORIZON1RGXW_*).
 
 Cov ceiling at DA>=70 on extended test remains ~60.8%.
+
+## 1s loop 3 — remaining env variants (2026-12-19)
+
+- LONG_FEATURES=1 (+RGXW frame): 68.28% / 67.66% — sub-second windows
+  at 1s horizon are noise. Rejected.
+- TICK_WINDOWS=180,300,600,1200,1800 (+XTRA+REGIME):
+  both 70.88% / 58.62% (DA up, cov down — not cov-better);
+  lite 69.32% / 67.10% — DA fails. Rejected for cov-max.
+- SAMPLE_WEIGHT=1 on champion frame: run exceeded ~55min wall
+  (weighted fits across 22-model `both` ensemble) — killed,
+  not evaluated. Low expected value.
+
+Champion unchanged: XTRA+REGIME+TW(300,600,1200)+both ->
+70.30% / 60.79%. Cov ceiling at DA>=70 confirmed ~60.8% across
+three independent sweep rounds.
